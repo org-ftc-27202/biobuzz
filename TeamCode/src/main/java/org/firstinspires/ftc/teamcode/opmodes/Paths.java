@@ -39,7 +39,10 @@ public class Paths {
         return line(startPose, launchPose).linear(startPose, launchPose);
     }
     public Path toFlower(){
-        return line(launchPose, flowerPose).linear(launchPose, flowerPose);
+        return line(startPose, flowerPose).linear(startPose, flowerPose);
+    }
+    public Path backFromFlower(){
+        return line(flowerPose, launchPose).linear(flowerPose, launchPose);
     }
     public Path toGarden(){
         return line(startPose, gardenPose).constant(gardenPose.heading()).with(

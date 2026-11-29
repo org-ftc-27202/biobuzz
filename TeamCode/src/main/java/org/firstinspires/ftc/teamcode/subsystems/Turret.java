@@ -53,7 +53,7 @@ public class Turret implements Mechanism {
     private static final double MIN_VOLTS = 0.015;
     private static final double MAX_VOLTS = 3.230;
     public static final double PULLEY_RATIO = 55.0 / 109.0; // turret degrees per encoder degree
-    public static final double TURRET_ZERO_DEG = 136.9; // todo: re-find with Turret Zero tuner
+    public static final double TURRET_ZERO_DEG = 95.5; // todo: re-find with Turret Zero tuner
 
     // how far the turret may turn from forward (- = left, + = right)
     public static final double LEFT_BOUND = -88.6;
@@ -101,8 +101,8 @@ public class Turret implements Mechanism {
     };
 
     private static final double[][] VELOCITY_TABLE = {
-            {40.0, 1000},
-            {60.0, 2000},
+            {36.6, 4200},
+            {40.0, 4300},
             {70.0, 3000},
             {80.0, 4000},
             {90.0, 4300},
@@ -156,7 +156,7 @@ public class Turret implements Mechanism {
     private double limelightLatencyMs = 0.0; // capture + processing time inside the Limelight
     private double limelightAgeMs = 0.0;     // how old the latest result is when the code reads it
     private double turretTarget;
-
+    private final ElapsedTime targetTimer = new ElapsedTime();
 
 
     public enum State {
@@ -693,6 +693,13 @@ public class Turret implements Mechanism {
 
         // Limelight PID while it sees our tag (and the aim point is inside the turret's range),
         // otherwise the encoder PID. both use the same sign: positive power = turret degrees go down.
+
+
+        double msFromLastTarget = targetTimer.milliseconds();
+        if(visionLocked && targetInRange && aiming){
+            targetTimer.reset();
+        }
+        //boolean useVision = aiming && ((visionLocked && targetInRange)|| ((msFromLastTarget< 200.0)&&(Math.abs(turretDeg-targetDeg))<20)) ;
         boolean useVision = aiming && visionLocked && targetInRange;
         double error = useVision ? -visionError() : turretDeg - targetDeg;
         if (useVision != usingVisionPid) {
