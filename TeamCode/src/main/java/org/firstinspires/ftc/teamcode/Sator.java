@@ -19,14 +19,12 @@ import java.util.Set;
  */
 
 public class Sator implements NextRobot {
-
     public final Odometry odometry;
     public final Drivetrain drivetrain;
     public final Intake intake;
     public final Transfer transfer;
     public final Turret turret;
     private final Set<Mechanism> mechanisms;
-
 
     public Sator() {
         odometry = new Odometry();

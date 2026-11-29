@@ -5,6 +5,7 @@ import com.pedropathing.ivy.commands.Commands;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
 import dev.nextftc.hardware.actuators.NextMotor;
+import dev.nextftc.hardware.actuators.NextServo;
 import dev.nextftc.robot.Mechanism;
 
 public class Transfer implements Mechanism {
@@ -13,7 +14,10 @@ public class Transfer implements Mechanism {
     private double ms = 0.0;
     private boolean launchBoot1 = false;
     private boolean launchBoot2 = false;
+    private final static double KICK = 0.5;
+    private final static double RETRACT = 0.0;
     private final NextMotor transfer = new NextMotor("transfer");
+    //private final NextServo kicker = new NextServo("kicker");
 
     public enum State {
         OFF(0.0),
@@ -69,6 +73,7 @@ public class Transfer implements Mechanism {
         launchBoot2 = false;
     }
 
+
     public Command setStateCommand(State state) {
         return Commands.instant(() -> setState(state));
     }
@@ -77,23 +82,25 @@ public class Transfer implements Mechanism {
     }
     public Command launchCommand(){return Commands.instant(this::launch);}
 
+
     @Override
     public void periodic() {
 
         transfer.setThrottle(currentState.power);
         if (launchBoot1){
+            //kicker.setPosition(RETRACT);
             setState(State.FORWARDS);
             if (msTimer.milliseconds()>400){
                 launchBoot1 = false;
                 launchBoot2 = true;
                 msTimer.reset();
-                setState(State.BACKWARDS);
             }
 
         }
         if (launchBoot2){
-            setState(State.BACKWARDS);
+            //kicker.setPosition(KICK);
             if (msTimer.milliseconds()>400){
+                //kicker.setPosition(RETRACT);
                 launchBoot1 = false;
                 launchBoot2 = false;
                 msTimer.reset();
@@ -101,5 +108,6 @@ public class Transfer implements Mechanism {
             }
 
         }
+
     }
 }

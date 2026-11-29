@@ -32,7 +32,6 @@ public class MainAuto extends NextOpMode {
     public MainAuto(Sator robot) {
         super(robot);
         this.robot = robot;
-
     }
 
     @Override
@@ -63,10 +62,17 @@ public class MainAuto extends NextOpMode {
                         robot.transfer.setStateCommand(Transfer.State.FORWARDS),
                         // Pause briefly
                         Commands.waitMs(500),
+                        robot.intake.setStateCommand(Intake.State.FORWARDS),
+                        robot.transfer.setStateCommand(Transfer.State.FORWARDS),
+                        robot.intake.setScooperCollect(),
                         // Spin right for 1.0 second
-                        follow(follower, paths.toGarden()),
-                        Commands.waitMs(1000),
-                        follow(follower, paths.backFromGarden())
+                        follow(follower, paths.toFlowerApr()),
+                        Groups.race(
+                        follow(follower, paths.FlowerCollect()),
+                        Commands.waitMs(3000)
+                        ),
+
+                        follow(follower, paths.backFromFlower())
 
                         // Stop drivetrain
                 )
@@ -76,6 +82,9 @@ public class MainAuto extends NextOpMode {
     @Override
     public void periodic() {
         telemetry.addData("Auto Heading (rad)", follower.localizer.pose());
+        telemetry.addData("Turret State", robot.turret.getState());
+        telemetry.addData("Intake State", robot.intake.getState());
+        telemetry.addData("Transfer State", robot.transfer.getState());
         telemetry.update();
         follower.update();
         Scheduler.execute();

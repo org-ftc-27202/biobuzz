@@ -178,7 +178,7 @@ public class MainTeleOp extends NextOpMode {
         telemetry.addData("Turret Target Velocity", robot.turret.getTurretTarget());
         telemetry.addData("Turret Current Velocity", robot.turret.getTurretVelocity());
 
-        telemetry.addData("Turret Transfer Wheel power", robot.turret.getTransferWheel().getPower());
+
         telemetry.addData("Scooper Position", robot.intake.getScooper().getPosition());
 
 

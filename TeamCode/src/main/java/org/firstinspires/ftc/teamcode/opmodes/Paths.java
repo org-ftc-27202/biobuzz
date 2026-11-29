@@ -11,7 +11,7 @@ import org.firstinspires.ftc.teamcode.pedro.Constants;
 public class Paths {
     private Alliance alliance;
     private final PoseFactory p = PoseFactory.degrees();
-    private final Pose startPose, launchPose, flowerPose, gardenPose;
+    private final Pose startPose, launchPose, flowerAprPose, flowerCollectPose, gardenPose;
 
 
 
@@ -27,7 +27,8 @@ public class Paths {
         }
         startPose = p.of(MainTeleOp.RED_RESET_X, MainTeleOp.RED_RESET_Y, MainTeleOp.RED_RESET_HEADING_DEG);
         launchPose = p.of(56, 24, 90);
-        flowerPose = p.of(10, 48, 180);
+        flowerAprPose = p.of(25, 46, 180);
+        flowerCollectPose = p.of(12, 46, 180);
         gardenPose = p.of(10.5, MainTeleOp.RED_RESET_Y+2, 195);
 
 
@@ -38,11 +39,16 @@ public class Paths {
     public Path toLaunch(){
         return line(startPose, launchPose).linear(startPose, launchPose);
     }
-    public Path toFlower(){
-        return line(startPose, flowerPose).linear(startPose, flowerPose);
+    public Path toFlowerApr(){
+        return line(startPose, flowerAprPose).linear(startPose, flowerAprPose);
+    }
+    public Path FlowerCollect(){
+        return line(flowerAprPose, flowerCollectPose).constant(flowerCollectPose).with(
+                Constants.foresightConfig.maxPathSpeed.at(0.28), // 60% of max achievable speed
+                Constants.foresightConfig.maxVelocityConstraint.at(35.0));
     }
     public Path backFromFlower(){
-        return line(flowerPose, launchPose).linear(flowerPose, launchPose);
+        return line(flowerCollectPose, launchPose).linear(flowerCollectPose, launchPose);
     }
     public Path toGarden(){
         return line(startPose, gardenPose).constant(gardenPose.heading()).with(

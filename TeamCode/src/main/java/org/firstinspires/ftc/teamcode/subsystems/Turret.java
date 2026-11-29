@@ -36,7 +36,7 @@ public class Turret implements Mechanism {
     private final NextCRServo turretRotation = new NextCRServo("turretRotation", 0.001);
     private final NextAnalogInput externalEncoder = new NextAnalogInput("externalEncoder");
     private final NextServo ballStopper = new NextServo("ballStopper");
-    private final NextCRServo transferWheel = new NextCRServo("transferWheel");
+    //
     private final NextServo hood = new NextServo("turretHood", 0.001);
 
     private final Odometry odometry;
@@ -182,7 +182,7 @@ public class Turret implements Mechanism {
     public void configure() {
         turretWheel.setZeroPowerBehavior(NextMotor.ZeroPowerBehavior.FLOAT);
         turretWheel.setDirection(NextMotor.Direction.REVERSE);
-        transferWheel.setDirection(NextMotor.Direction.REVERSE);
+
         turretRotation.setDirection(ROTATION_REVERSED ? NextMotor.Direction.REVERSE : NextMotor.Direction.FORWARD);
 
         // limelight is optional: if it's missing from the config, aiming falls back to encoder + odometry
@@ -227,7 +227,7 @@ public class Turret implements Mechanism {
     public void setPower(double power) {
         //turretWheel.setThrottle(power);
         turretTarget = power;
-        transferWheel.setPower(power);
+
     }
 
     public void setBallStopperServo(double positon) {
@@ -659,16 +659,14 @@ public class Turret implements Mechanism {
     public double getTurretVelocity(){return turretWheel.getEncoderVelocity().into(RotationsPerMinute);}
     public double getTurretPIDkV(){return turretWheel.getVelocityConstants().getKV();}
 
-    public NextCRServo getTransferWheel() {
-        return transferWheel;
-    }
+
 
     @Override
     public void periodic() {
         loopMs = smooth(loopMs, loopTimer.milliseconds());
         loopTimer.reset();
 
-        transferWheel.setPower(currentState.power/4600);
+
 
         updateZone(); // picks the tag + hive for where the robot is
         updateHood(); // before the safety stop, so the hood keeps working even if the turret is stopped

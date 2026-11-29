@@ -9,8 +9,8 @@ import dev.nextftc.robot.Mechanism;
 public class Intake implements Mechanism {
     private final NextMotor intake = new NextMotor("intake");
     private final NextServo scooper = new NextServo("scooperServo");
-    private final double SCOOPER_STORE = .90;
-    private final double SCOOPER_COLLECT =  0.42;
+    private final double SCOOPER_STORE = 0.90;
+    private final double SCOOPER_COLLECT = 0.42;
 
     public enum State {
         OFF(0.0),
@@ -42,7 +42,7 @@ public class Intake implements Mechanism {
 
     public void setState(State state) {
         this.currentState = state;
-        setPower(state.power);
+        setPower(currentState.power);
     }
 
     public State getState() {
