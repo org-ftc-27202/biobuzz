@@ -1,6 +1,9 @@
 package org.firstinspires.ftc.teamcode.opmodes;
 
 import static com.pedropathing.ivy.Scheduler.schedule;
+import static com.pedropathing.ivy.commands.Commands.conditional;
+import static com.pedropathing.ivy.groups.Groups.parallel;
+import static com.pedropathing.ivy.groups.Groups.sequential;
 import static com.pedropathing.ivy.pedro.PedroCommands.follow;
 
 import com.pedropathing.follower.Follower;
@@ -12,7 +15,6 @@ import com.pedropathing.ivy.groups.Groups;
 import dev.nextftc.robot.opmode.NextAutonomous;
 import dev.nextftc.robot.opmode.NextOpMode;
 import org.firstinspires.ftc.teamcode.Sator;
-import org.firstinspires.ftc.teamcode.pedro.Constants;
 import org.firstinspires.ftc.teamcode.subsystems.Intake;
 import org.firstinspires.ftc.teamcode.subsystems.Transfer;
 import org.firstinspires.ftc.teamcode.subsystems.Turret;
@@ -37,15 +39,23 @@ public class MainAuto extends NextOpMode {
     @Override
     public void start() {
         // robot object is reused across runs, so re-apply hardware setup every run
+        robot.resetHardware(); // before any configure(): drops last run's motors, configure() makes fresh ones
         robot.odometry.configure(); // first: making the Pedro follower sets the drive motors to FLOAT
-        //robot.drivetrain.configure(); // ...so the drivetrain's BRAKE has to come after it
+        // the SDK resets motor directions to FORWARD every run, and the kept follower won't re-send
+        // directions it thinks it already set, so the drivetrain sets them (same as pedro/Constants)
+        robot.drivetrain.configure();
         robot.intake.configure();
         robot.transfer.configure();
         robot.turret.configure();
-        follower = Constants.create(hardwareMap);
+
+        // use the robot's one follower (not a second one: that re-calibrated the Pinpoint with a 500 ms
+        // pause every run and read the Pinpoint twice a loop). odometry.update() now runs it each loop.
+        follower = robot.odometry.getFollower();
+        robot.odometry.startFollowerDriving();
+
         // where the robot starts: same spot as the TeleOp reset (back against the back wall)
-            robot.odometry.setPose(MainTeleOp.RED_RESET_X, MainTeleOp.RED_RESET_Y,
-                    Math.toRadians(MainTeleOp.RED_RESET_HEADING_DEG));
+        robot.odometry.setPose(MainTeleOp.RED_RESET_X, MainTeleOp.RED_RESET_Y,
+                Math.toRadians(MainTeleOp.RED_RESET_HEADING_DEG));
 
 
         // turret must be pointing straight forward when auto starts
@@ -57,24 +67,42 @@ public class MainAuto extends NextOpMode {
         schedule(
                 Groups.sequential(
                         // Drive forward for 1.5 seconds
+                        robot.turret.toggleAimCommand(),
                         robot.turret.setStateCommand(Turret.State.ON),
                         robot.intake.setStateCommand(Intake.State.FORWARDS),
                         robot.transfer.setStateCommand(Transfer.State.FORWARDS),
                         // Pause briefly
-                        Commands.waitMs(500),
+                        Commands.waitMs(2000),
                         robot.intake.setStateCommand(Intake.State.FORWARDS),
                         robot.transfer.setStateCommand(Transfer.State.FORWARDS),
                         robot.intake.setScooperCollect(),
                         // Spin right for 1.0 second
+                        robot.turret.setStateCommand(Turret.State.SHOOT),
+                        robot.transfer.launchCommand(),
+                        robot.intake.setStateCommand(Intake.State.FORWARDS),
+                        Commands.waitMs(2000),
+                        robot.turret.setStateCommand(Turret.State.ON),
+                        robot.transfer.setStateCommand(Transfer.State.FORWARDS),
+                        robot.intake.setStateCommand(Intake.State.FORWARDS),
+
                         follow(follower, paths.toFlowerApr()),
                         Groups.race(
                         follow(follower, paths.FlowerCollect()),
                         Commands.waitMs(3000)
                         ),
 
-                        follow(follower, paths.backFromFlower())
-
-                        // Stop drivetrain
+                        follow(follower, paths.backFromFlower()),
+                        conditional(
+                                robot.turret.hiveTipped(), // Condition checked after path finishes
+                                follow(follower, paths.toFarGoal()), // Runs if true
+                                sequential(robot.turret.setStateCommand(Turret.State.SHOOT),
+                                        robot.transfer.launchCommand(),
+                                        robot.intake.setStateCommand(Intake.State.FORWARDS),
+                                        Commands.waitMs(2000),
+                                        robot.turret.setStateCommand(Turret.State.ON),
+                                        robot.transfer.setStateCommand(Transfer.State.FORWARDS),
+                                        robot.intake.setStateCommand(Intake.State.FORWARDS)))
+                                // Stop drivetrain
                 )
         );
     }
@@ -86,7 +114,7 @@ public class MainAuto extends NextOpMode {
         telemetry.addData("Intake State", robot.intake.getState());
         telemetry.addData("Transfer State", robot.transfer.getState());
         telemetry.update();
-        follower.update();
-        Scheduler.execute();
+        // no follower.update() here: robot.odometry.update() runs the follower once per loop.
+        // no Scheduler.execute() here: NextOpMode already runs the scheduler after every periodic().
     }
 }

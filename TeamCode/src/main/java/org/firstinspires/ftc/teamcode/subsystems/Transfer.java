@@ -14,10 +14,12 @@ public class Transfer implements Mechanism {
     private double ms = 0.0;
     private boolean launchBoot1 = false;
     private boolean launchBoot2 = false;
-    private final static double KICK = 0.5;
-    private final static double RETRACT = 0.0;
-    private final NextMotor transfer = new NextMotor("transfer");
-    //private final NextServo kicker = new NextServo("kicker");
+    private final static double KICK = 0.65;
+    private final static double BLOCK = 0.0;
+    private final static double OPEN = 0.117;
+    // remade every run in configure() (see Sator.resetHardware)
+    private NextMotor transfer = new NextMotor("transfer");
+    private final NextServo kicker = new NextServo("kicker");
 
     public enum State {
         OFF(0.0),
@@ -36,7 +38,12 @@ public class Transfer implements Mechanism {
 
     }
 
+    // call at the start of every run, after Sator.resetHardware()
     public void configure() {
+        transfer = new NextMotor("transfer");
+        // a launch still going when the last run stopped shouldn't carry into this one
+        launchBoot1 = false;
+        launchBoot2 = false;
         transfer.setZeroPowerBehavior(NextMotor.ZeroPowerBehavior.BRAKE);
         transfer.setDirection(NextMotor.Direction.FORWARD);
     }
@@ -88,9 +95,9 @@ public class Transfer implements Mechanism {
 
         transfer.setThrottle(currentState.power);
         if (launchBoot1){
-            //kicker.setPosition(RETRACT);
+            kicker.setPosition(OPEN);
             setState(State.FORWARDS);
-            if (msTimer.milliseconds()>400){
+            if (msTimer.milliseconds() > 750){
                 launchBoot1 = false;
                 launchBoot2 = true;
                 msTimer.reset();
@@ -98,9 +105,9 @@ public class Transfer implements Mechanism {
 
         }
         if (launchBoot2){
-            //kicker.setPosition(KICK);
+            kicker.setPosition(KICK);
             if (msTimer.milliseconds()>400){
-                //kicker.setPosition(RETRACT);
+                kicker.setPosition(BLOCK);
                 launchBoot1 = false;
                 launchBoot2 = false;
                 msTimer.reset();

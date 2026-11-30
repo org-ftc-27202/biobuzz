@@ -53,6 +53,7 @@ public class MainTeleOp extends NextOpMode {
         // robot object is reused across runs, so re-apply hardware setup every run
         panelsTelemetry = PanelsTelemetry.INSTANCE.getTelemetry();
 
+        robot.resetHardware(); // before any configure(): drops last run's motors, configure() makes fresh ones
         robot.odometry.configure(); // first: making the Pedro follower sets the drive motors to FLOAT
         robot.drivetrain.configure(); // ...so the drivetrain's BRAKE has to come after it
         robot.intake.configure();
@@ -186,6 +187,7 @@ public class MainTeleOp extends NextOpMode {
         panelsTelemetry.addData("Turret Current Velocity", robot.turret.getTurretVelocity());
         panelsTelemetry.addData("Turret Target Velocity" , robot.turret.getTurretTarget());
         panelsTelemetry.addData("Turret kV", robot.turret.getTurretPIDkV());
+        panelsTelemetry.addData("Distance To Goal (in)", robot.turret.getDistanceToGoal());
 
         // turret aiming, for graphing while tuning configs/TurretPIDs
         panelsTelemetry.addData("Aim Turret Deg", robot.turret.getTurretDegrees());

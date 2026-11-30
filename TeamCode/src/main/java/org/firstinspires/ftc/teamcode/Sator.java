@@ -1,5 +1,6 @@
 package org.firstinspires.ftc.teamcode;
 
+import dev.nextftc.hardware.actuators.NextMotor;
 import dev.nextftc.robot.Mechanism;
 import dev.nextftc.robot.NextRobot;
 
@@ -46,6 +47,21 @@ public class Sator implements NextRobot {
 
     // hood fully down is 0.855
     // hood max is 0.12
+
+    /**
+     * Call FIRST in every OpMode's start(), before any subsystem configure().
+     *
+     * This robot object is reused for every run, but between runs the SDK zeroes all motors and turns
+     * servo outputs off. NextMotor / NextServo / NextCRServo only send a value when it differs from the
+     * last one they sent, so a reused one thinks e.g. the intake is still at 1.0 and never re-sends it
+     * (intake/transfer don't move), and NextMotor's velocity PID keeps its old timer/integral (the
+     * flywheel winds up over the whole gap between runs). So each subsystem's configure() makes fresh
+     * actuators. Every NextMotor is updated by one shared static loop that never forgets a motor, so the
+     * old motors have to be dropped from it here, or they keep running alongside the new ones.
+     */
+    public void resetHardware() {
+        NextMotor.Companion.getMotorEventLoop().clear();
+    }
 
     @NotNull
     @Override

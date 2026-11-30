@@ -9,10 +9,11 @@ import dev.nextftc.robot.Mechanism;
 import java.util.function.DoubleSupplier;
 
 public class Drivetrain implements Mechanism {
-    private final NextMotor frontLeft = new NextMotor("leftFront");
-    private final NextMotor backLeft = new NextMotor("leftBack");
-    private final NextMotor frontRight = new NextMotor("rightFront");
-    private final NextMotor backRight = new NextMotor("rightBack");
+    // remade every run in configure() (see Sator.resetHardware)
+    private NextMotor frontLeft = new NextMotor("leftFront");
+    private NextMotor backLeft = new NextMotor("leftBack");
+    private NextMotor frontRight = new NextMotor("rightFront");
+    private NextMotor backRight = new NextMotor("rightBack");
     private final NextIMU imu = new NextIMU("imu");
     private final double turnSpeed = 1.0;
 
@@ -22,7 +23,13 @@ public class Drivetrain implements Mechanism {
 
     }
 
+    // call at the start of every run, after Sator.resetHardware()
     public void configure() {
+        frontLeft = new NextMotor("leftFront");
+        backLeft = new NextMotor("leftBack");
+        frontRight = new NextMotor("rightFront");
+        backRight = new NextMotor("rightBack");
+
         frontLeft.setDirection(NextMotor.Direction.REVERSE);
         backLeft.setDirection(NextMotor.Direction.REVERSE);
 

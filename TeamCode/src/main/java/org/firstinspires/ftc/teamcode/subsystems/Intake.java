@@ -7,8 +7,9 @@ import dev.nextftc.hardware.actuators.NextServo;
 import dev.nextftc.robot.Mechanism;
 
 public class Intake implements Mechanism {
-    private final NextMotor intake = new NextMotor("intake");
-    private final NextServo scooper = new NextServo("scooperServo");
+    // remade every run in configure() (see Sator.resetHardware)
+    private NextMotor intake = new NextMotor("intake");
+    private NextServo scooper = new NextServo("scooperServo");
     private final double SCOOPER_STORE = 0.90;
     private final double SCOOPER_COLLECT = 0.42;
 
@@ -30,7 +31,10 @@ public class Intake implements Mechanism {
 
     }
 
+    // call at the start of every run, after Sator.resetHardware()
     public void configure() {
+        intake = new NextMotor("intake");
+        scooper = new NextServo("scooperServo");
         intake.setZeroPowerBehavior(NextMotor.ZeroPowerBehavior.BRAKE);
         intake.setDirection(NextMotor.Direction.REVERSE);
         scooperStore();

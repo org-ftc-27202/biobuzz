@@ -28,16 +28,36 @@ import dev.nextftc.units.measuretypes.AngularVelocity;
 
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.teamcode.configs.FlywheelPIDs;
+import org.firstinspires.ftc.teamcode.configs.FlywheelTable;
 import org.firstinspires.ftc.teamcode.configs.TurretPIDs;
 
+import java.util.function.BooleanSupplier;
+
 public class Turret implements Mechanism {
-    private final NextMotor turretWheel = new NextMotor("turret", new Angle(0.2244, Radians));
+    // actuators are remade every run in configure() (see Sator.resetHardware)
+    private NextMotor turretWheel = newTurretWheel();
     // continuous mode; small cache tolerance so tiny aiming powers still get sent
-    private final NextCRServo turretRotation = new NextCRServo("turretRotation", 0.001);
+    private NextCRServo turretRotation = newTurretRotation();
     private final NextAnalogInput externalEncoder = new NextAnalogInput("externalEncoder");
-    private final NextServo ballStopper = new NextServo("ballStopper");
+    private NextServo ballStopper = newBallStopper();
     //
-    private final NextServo hood = new NextServo("turretHood", 0.001);
+    private NextServo hood = newHood();
+
+    private static NextMotor newTurretWheel() {
+        return new NextMotor("turret", new Angle(0.2244, Radians));
+    }
+
+    private static NextCRServo newTurretRotation() {
+        return new NextCRServo("turretRotation", 0.001);
+    }
+
+    private static NextServo newBallStopper() {
+        return new NextServo("ballStopper");
+    }
+
+    private static NextServo newHood() {
+        return new NextServo("turretHood", 0.001);
+    }
 
     private final Odometry odometry;
 
@@ -53,7 +73,7 @@ public class Turret implements Mechanism {
     private static final double MIN_VOLTS = 0.015;
     private static final double MAX_VOLTS = 3.230;
     public static final double PULLEY_RATIO = 55.0 / 109.0; // turret degrees per encoder degree
-    public static final double TURRET_ZERO_DEG = 95.5; // todo: re-find with Turret Zero tuner
+    public static final double TURRET_ZERO_DEG = 25.3; // todo: re-find with Turret Zero tuner
 
     // how far the turret may turn from forward (- = left, + = right)
     public static final double LEFT_BOUND = -88.6;
@@ -83,6 +103,14 @@ public class Turret implements Mechanism {
     private static final double CORRECTION_GAIN = 0.1;             // 0-1 per loop; smaller = smoother
     private static final double MAX_ENCODER_CORRECTION_DEG = 45.0; // never shift the encoder more than this
 
+    // ---- hive tipped check ----
+    // a tipped hive hides its tag. we only call it tipped after looking at the zone's tag over several NEW
+    // Limelight frames (one dropped frame or a flicker shouldn't count) while the turret was pointed at the hive.
+    private static final int HIVE_CHECK_FRAMES = 15;                 // frames to judge over (~0.15-0.5 s)
+    private static final double HIVE_TIPPED_MAX_SEEN_FRACTION = 0.2; // tipped if the tag was in <= 20% of them
+    private static final double HIVE_CHECK_AIM_TOLERANCE_DEG = 10.0; // turret must be this close to the hive
+    private static final double HIVE_CHECK_MAX_FRAME_GAP_MS = 500.0; // no frames this long = forget, start over
+
     // ---- hood ----
     public static final double HOOD_DOWN = 0.89; // fully down
     public static final double HOOD_UP = 0.12;    // fully up
@@ -100,16 +128,7 @@ public class Turret implements Mechanism {
             {100.0, 0.120},
     };
 
-    private static final double[][] VELOCITY_TABLE = {
-            {36.6, 4200},
-            {40.0, 4300},
-            {70.0, 3000},
-            {80.0, 4000},
-            {90.0, 4300},
-            {100.0, 4400},
-    };
-
-    private boolean turretOn;
+    // distance -> flywheel velocity table lives in configs/FlywheelTable (editable in Panels)
 
     private double goalX = GOAL_X;
     private double goalY = GOAL_Y;
@@ -138,6 +157,14 @@ public class Turret implements Mechanism {
     private boolean visionLocked = false;
     private double visionTx = 0.0;
     private double encoderCorrectionDeg = 0.0; // learned from the Limelight, added to the encoder angle
+    private boolean newLimelightFrame = false; // true on loops where the Limelight delivered a new result
+
+    // hive tipped check: last HIVE_CHECK_FRAMES samples (true = tag seen), as a ring buffer
+    private final boolean[] hiveSamples = new boolean[HIVE_CHECK_FRAMES];
+    private int hiveSampleCount = 0;
+    private int hiveSampleIndex = 0;
+    private int hiveSeenCount = 0;
+    private int hiveCheckTagId = -1; // tag the samples belong to; a new zone/tag starts over
 
     private final ElapsedTime pidTimer = new ElapsedTime();
     private double integralSum = 0.0;
@@ -155,19 +182,20 @@ public class Turret implements Mechanism {
     private double limelightFrameMs = 0.0;  // time between NEW Limelight results
     private double limelightLatencyMs = 0.0; // capture + processing time inside the Limelight
     private double limelightAgeMs = 0.0;     // how old the latest result is when the code reads it
-    private double turretTarget;
+    private double turretTarget = 0.0; // flywheel velocity setpoint (RPM) sent this loop
     private final ElapsedTime targetTimer = new ElapsedTime();
 
 
     public enum State {
-        OFF(0.0, 0.675),
-        ON(FlywheelPIDs.turretTarget, 0.675),
-        SHOOT(FlywheelPIDs.turretTarget, 0.535);
+        OFF(false, 0.675),
+        ON(true, 0.675),
+        SHOOT(true, 0.535);
 
-        private final double power, ballStopperPos;
+        private final boolean spinning;
+        private final double ballStopperPos;
 
-        State(double turretTarget, double ballStopperPos) {
-            this.power = turretTarget;
+        State(boolean spinning, double ballStopperPos) {
+            this.spinning = spinning;
             this.ballStopperPos = ballStopperPos;
         }
     }
@@ -178,8 +206,14 @@ public class Turret implements Mechanism {
         this.odometry = odometry;
     }
 
-    // call at the start of every run (robot object is reused across runs)
+    // call at the start of every run (robot object is reused across runs), after Sator.resetHardware().
+    // fresh actuators also mean a fresh flywheel velocity PID, so its integral can't wind up between runs
     public void configure() {
+        turretWheel = newTurretWheel();
+        turretRotation = newTurretRotation();
+        ballStopper = newBallStopper();
+        hood = newHood();
+
         turretWheel.setZeroPowerBehavior(NextMotor.ZeroPowerBehavior.FLOAT);
         turretWheel.setDirection(NextMotor.Direction.REVERSE);
 
@@ -196,6 +230,7 @@ public class Turret implements Mechanism {
         }
 
         safetyStopped = false;
+        resetHiveCheck();
         encoderStarted = false; // re-read the encoder and re-pick revolutions
         integralSum = 0.0;
         lastError = 0.0;
@@ -224,19 +259,13 @@ public class Turret implements Mechanism {
         encoderStarted = false;
     }
 
-    public void setPower(double power) {
-        //turretWheel.setThrottle(power);
-        turretTarget = power;
-
-    }
-
     public void setBallStopperServo(double positon) {
         ballStopper.setPosition(positon);
     }
 
+    // flywheel speed is picked every loop in updateTurretVelocity() from the state + distance
     public void setState(State state) {
         this.currentState = state;
-        setPower(state.power);
         setBallStopperServo(state.ballStopperPos);
     }
 
@@ -389,6 +418,7 @@ public class Turret implements Mechanism {
     // fresh result from the Limelight that includes our tag
     private void updateVision() {
         visionLocked = false;
+        newLimelightFrame = false;
         if (limelight == null) {
             return;
         }
@@ -398,6 +428,7 @@ public class Turret implements Mechanism {
         if (result != null) {
             long stamp = result.getControlHubTimeStamp();
             if (stamp != lastLimelightStamp) {
+                newLimelightFrame = true;
                 if (lastLimelightStamp >= 0) {
                     limelightFrameMs = smooth(limelightFrameMs, limelightFrameTimer.milliseconds());
                 }
@@ -418,6 +449,73 @@ public class Turret implements Mechanism {
                 return;
             }
         }
+    }
+
+    // ---- hive tipped check ----
+
+    // forget all samples (new tag, turret pointed away for a while, Limelight went quiet, new run...)
+    public void resetHiveCheck() {
+        hiveSampleCount = 0;
+        hiveSampleIndex = 0;
+        hiveSeenCount = 0;
+    }
+
+    // add one sample per NEW Limelight frame, only while the turret is pointed at this zone's hive.
+    // frames taken while the turret is turned away say nothing about the hive, so they're skipped.
+    private void updateHiveCheck() {
+        if (tagId != hiveCheckTagId) {
+            hiveCheckTagId = tagId;
+            resetHiveCheck();
+        }
+        if (limelight == null || tagId < 0 || limelightFrameTimer.milliseconds() > HIVE_CHECK_MAX_FRAME_GAP_MS) {
+            resetHiveCheck();
+            return;
+        }
+        if (!newLimelightFrame) {
+            return;
+        }
+        // seeing the tag proves the hive is up no matter where the turret points; NOT seeing it only
+        // counts when encoder + odometry say the turret is pointed at the hive
+        boolean pointedAtHive = aiming && targetInRange && !safetyStopped
+                && Math.abs(turretDeg - targetDeg) <= HIVE_CHECK_AIM_TOLERANCE_DEG;
+        if (!visionLocked && !pointedAtHive) {
+            return;
+        }
+
+        if (hiveSampleCount == HIVE_CHECK_FRAMES) {
+            // buffer full: drop the oldest sample
+            if (hiveSamples[hiveSampleIndex]) {
+                hiveSeenCount--;
+            }
+        } else {
+            hiveSampleCount++;
+        }
+        hiveSamples[hiveSampleIndex] = visionLocked;
+        if (visionLocked) {
+            hiveSeenCount++;
+        }
+        hiveSampleIndex = (hiveSampleIndex + 1) % HIVE_CHECK_FRAMES;
+    }
+
+    // true once there are enough frames to judge the hive
+    public boolean isHiveCheckReady() {
+        return hiveSampleCount >= HIVE_CHECK_FRAMES;
+    }
+
+    // fraction of the recent frames that saw this zone's tag (0-1), for telemetry
+    public double getHiveSeenFraction() {
+        return hiveSampleCount == 0 ? 0.0 : (double) hiveSeenCount / hiveSampleCount;
+    }
+
+    // true only when we're sure: enough frames, and the tag was (almost) never in them.
+    // not enough frames yet (or no Limelight) = false, so this never reports a tip it didn't see.
+    public boolean isHiveTipped() {
+        return isHiveCheckReady() && getHiveSeenFraction() <= HIVE_TIPPED_MAX_SEEN_FRACTION;
+    }
+
+    // for auto, e.g. a conditional command or waitUntil(turret.hiveTipped())
+    public BooleanSupplier hiveTipped() {
+        return this::isHiveTipped;
     }
 
     // how far the shot is off the hive per the Limelight (+ = hive is to the right). includes the aim nudge.
@@ -501,18 +599,24 @@ public class Turret implements Mechanism {
         return HOOD_TABLE[HOOD_TABLE.length - 1][1];
     }
 
+    // straight-line interpolation between the FlywheelTable points (current Panels values);
+    // holds the end values outside the table. falls back to FlywheelPIDs.turretTarget if no points are set.
     public static double velocityForDistance(double distance) {
-        if (distance <= VELOCITY_TABLE[0][0]) {
-            return VELOCITY_TABLE[0][1];
+        double[][] table = FlywheelTable.rows();
+        if (table.length == 0) {
+            return FlywheelPIDs.turretTarget;
         }
-        for (int i = 1; i < VELOCITY_TABLE.length; i++) {
-            if (distance <= VELOCITY_TABLE[i][0]) {
-                double d0 = VELOCITY_TABLE[i - 1][0], h0 = VELOCITY_TABLE[i - 1][1];
-                double d1 = VELOCITY_TABLE[i][0], h1 = VELOCITY_TABLE[i][1];
-                return h0 + (h1 - h0) * (distance - d0) / (d1 - d0);
+        if (distance <= table[0][0]) {
+            return table[0][1];
+        }
+        for (int i = 1; i < table.length; i++) {
+            if (distance <= table[i][0]) {
+                double d0 = table[i - 1][0], v0 = table[i - 1][1];
+                double d1 = table[i][0], v1 = table[i][1];
+                return d1 == d0 ? v1 : v0 + (v1 - v0) * (distance - d0) / (d1 - d0);
             }
         }
-        return VELOCITY_TABLE[VELOCITY_TABLE.length - 1][1];
+        return table[table.length - 1][1];
     }
 
     private void updateHood() {
@@ -522,12 +626,15 @@ public class Turret implements Mechanism {
         hoodPos = Range.clip(pos, Math.min(HOOD_UP, HOOD_DOWN), Math.max(HOOD_UP, HOOD_DOWN));
         hood.setPosition(hoodPos);
     }
+    // run after updateHood() so distanceToGoal is fresh
     private void updateTurretVelocity() {
-        distanceToGoal = Math.hypot(goalX - odometry.getX(), goalY - odometry.getY());
-
-        double pos = turretOn ? velocityForDistance(distanceToGoal) + hoodNudge : 0.0;
-
-        turretTarget = pos;
+        if (!currentState.spinning) {
+            turretTarget = 0.0;
+        } else if (FlywheelTable.useDistanceTable) {
+            turretTarget = velocityForDistance(distanceToGoal);
+        } else {
+            turretTarget = FlywheelPIDs.turretTarget;
+        }
     }
 
     public static double voltageToDegrees(double voltage) {
@@ -649,13 +756,13 @@ public class Turret implements Mechanism {
         return Commands.instant(() -> setAiming(!aiming));
     }
     public void updateTurretPID(){
-        if (FlywheelPIDs.turretTarget == 0.0) {
+        if (turretTarget == 0.0) {
             turretWheel.setThrottle(0.0);
         } else {
-            turretWheel.setVelocitySetpoint(RotationsPerMinute.of(FlywheelPIDs.turretTarget));
+            turretWheel.setVelocitySetpoint(RotationsPerMinute.of(turretTarget));
         }
     }
-    public double getTurretTarget(){return FlywheelPIDs.turretTarget;}
+    public double getTurretTarget(){return turretTarget;}
     public double getTurretVelocity(){return turretWheel.getEncoderVelocity().into(RotationsPerMinute);}
     public double getTurretPIDkV(){return turretWheel.getVelocityConstants().getKV();}
 
@@ -675,6 +782,7 @@ public class Turret implements Mechanism {
         if (visionLocked) {
             correctEncoderFromVision();
         }
+        updateTurretVelocity();
         updateTurretPID();
 
         if (turretDeg < LEFT_BOUND - SAFETY_MARGIN_DEG || turretDeg > RIGHT_BOUND + SAFETY_MARGIN_DEG) {
@@ -688,6 +796,7 @@ public class Turret implements Mechanism {
         }
 
         targetDeg = aiming ? calculateTarget() : 0.0; // not aiming: face forward
+        updateHiveCheck();
 
         // Limelight PID while it sees our tag (and the aim point is inside the turret's range),
         // otherwise the encoder PID. both use the same sign: positive power = turret degrees go down.

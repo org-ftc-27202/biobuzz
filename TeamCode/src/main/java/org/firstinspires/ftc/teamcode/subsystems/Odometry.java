@@ -20,29 +20,52 @@ public class Odometry {
     private Pose pose = Pose.zero();
     private boolean hasPose = false;
 
+    // true while the follower drives the robot (auto): update() then runs the whole follower
+    private boolean followerDriving = false;
+
     // call at the start of every run, BEFORE drivetrain.configure(): Pedro sets the drive motors to
     // FLOAT when the follower is made, and the drivetrain sets them back to BRAKE
     public void configure() {
         if (follower == null) {
             follower = Constants.create(RobotController.hardwareMap());
         }
+        followerDriving = false; // robot object is reused: never carry auto's driving into TeleOp
+    }
+
+    /**
+     * Let the follower drive the robot this run (auto). Call after configure() and drivetrain.configure().
+     * The follower is kept between runs, so drop the path/hold left over from the last run (or the robot
+     * would drive back to where that run ended), and stop its motors so the powers it remembers match
+     * the motors the SDK zeroed between runs (it skips sending a power it thinks is already set).
+     */
+    public void startFollowerDriving() {
+        if (follower == null) {
+            return;
+        }
+        follower.stop();
+        follower.drivetrain.stop();
+        followerDriving = true;
     }
 
     /**
      * The Pedro follower, for following paths in auto.
-     * WARNING: follower.update() drives the drive motors (it holds them at 0 when idle), so only call it
-     * when the Drivetrain subsystem isn't also driving. This class only updates the localizer.
+     * Don't call follower.update() yourself: update() does it once startFollowerDriving() is called.
      */
     public Follower getFollower() {
         return follower;
     }
 
-    // call once per loop, before anything reads the pose. only updates position, never touches the motors
+    // call once per loop, before anything reads the pose. only updates position, unless
+    // startFollowerDriving() was called this run: then it also lets the follower drive (one Pinpoint read)
     public void update() {
         if (follower == null) {
             return;
         }
-        follower.localizer.update();
+        if (followerDriving) {
+            follower.update(); // updates the localizer, then drives
+        } else {
+            follower.localizer.update();
+        }
         pose = follower.pose();
     }
 
