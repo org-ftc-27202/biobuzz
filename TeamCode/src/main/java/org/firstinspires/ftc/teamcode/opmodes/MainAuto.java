@@ -93,15 +93,39 @@ public class MainAuto extends NextOpMode {
 
                         follow(follower, paths.backFromFlower()),
                         conditional(
-                                robot.turret.hiveTipped(), // Condition checked after path finishes
-                                follow(follower, paths.toFarGoal()), // Runs if true
+                                robot.turret.hiveTipped(),
+                                sequential( // Condition checked after path finishes
+                                    follow(follower, paths.toFarGoal()),
+                                        robot.transfer.launchCommand(),
+                                        robot.intake.setStateCommand(Intake.State.FORWARDS),
+                                        Commands.waitMs(2000),
+                                        robot.turret.setStateCommand(Turret.State.ON),
+                                        robot.transfer.setStateCommand(Transfer.State.FORWARDS),
+                                        robot.intake.setStateCommand(Intake.State.FORWARDS)
+                                ), // Runs if true
+
                                 sequential(robot.turret.setStateCommand(Turret.State.SHOOT),
                                         robot.transfer.launchCommand(),
                                         robot.intake.setStateCommand(Intake.State.FORWARDS),
                                         Commands.waitMs(2000),
                                         robot.turret.setStateCommand(Turret.State.ON),
                                         robot.transfer.setStateCommand(Transfer.State.FORWARDS),
-                                        robot.intake.setStateCommand(Intake.State.FORWARDS)))
+                                        robot.intake.setStateCommand(Intake.State.FORWARDS),
+                                        follow(follower, paths.toFarGoal())
+
+                                )
+                        ),
+                        follow(follower, paths.toFlowerApr2()),
+                        follow(follower, paths.toFlowerCollect2()),
+                        follow(follower, paths.backFromFlower2()),
+                        robot.transfer.launchCommand(),
+                        robot.intake.setStateCommand(Intake.State.FORWARDS),
+                        Commands.waitMs(2000),
+                        robot.turret.setStateCommand(Turret.State.ON),
+                        robot.transfer.setStateCommand(Transfer.State.FORWARDS),
+                        robot.intake.setStateCommand(Intake.State.FORWARDS)
+
+
                                 // Stop drivetrain
                 )
         );

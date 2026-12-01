@@ -107,7 +107,8 @@ public class MainTeleOp extends NextOpMode {
         operator.dpadUp().onTrue(Commands.instant(robot.turret::hoodNudgeUp));
         operator.dpadDown().onTrue(Commands.instant(robot.turret::hoodNudgeDown));
 
-        // intake and transfer OFF -> FORWARDS -> BACKWARDS -> FORWARDS -> etc.
+        // intake OFF -> FORWARDS -> BACKWARDS -> FORWARDS -> etc.
+        // transfer OFF -> INDEX (stops when balls stall, feeds when intake sees a ball) -> BACKWARDS -> INDEX -> etc.
         driver.rightTrigger().isOver(0.5).onTrue(
                 parallel(
                         robot.intake.toggleCommand(),
@@ -128,7 +129,7 @@ public class MainTeleOp extends NextOpMode {
         driver.leftBumper().onFalse(
                 parallel(
                         robot.turret.setStateCommand(Turret.State.ON),
-                        robot.transfer.setStateCommand(Transfer.State.FORWARDS),
+                        robot.transfer.setStateCommand(Transfer.State.INDEX),
                         robot.intake.setStateCommand(Intake.State.FORWARDS)
                 )
         );
@@ -174,7 +175,11 @@ public class MainTeleOp extends NextOpMode {
         telemetry.addData("Encoder Correction (deg)", "%.2f", robot.turret.getEncoderCorrectionDegrees());
         telemetry.addData("Turret Control", robot.turret.isUsingVisionPid() ? "LIMELIGHT PID" : "encoder PID");
         telemetry.addData("Intake State", robot.intake.getState());
-        telemetry.addData("Transfer State", robot.transfer.getState());
+        telemetry.addData("Transfer State", "%s%s", robot.transfer.getState(),
+                robot.transfer.isHolding() ? " (holding)" : robot.transfer.isFeeding() ? " (feeding ball)" : "");
+        telemetry.addData("Intake / Transfer Amps", "%.2f / %.2f",
+                robot.intake.getCurrentAmps(), robot.transfer.getCurrentAmps());
+        telemetry.addData("Balls Seen By Intake", robot.intake.getBallCount());
         telemetry.addData("Turret State", robot.turret.getState());
         telemetry.addData("Turret Target Velocity", robot.turret.getTurretTarget());
         telemetry.addData("Turret Current Velocity", robot.turret.getTurretVelocity());
@@ -203,6 +208,12 @@ public class MainTeleOp extends NextOpMode {
         panelsTelemetry.addData("Zero Baseline", 0.0);
         panelsTelemetry.addData("Six Baseline", 6.0);
         panelsTelemetry.addData("-Six Baseline", -6.0);
+
+        // indexing, for graphing while tuning configs/IndexerConfig
+        panelsTelemetry.addData("Intake Amps", robot.intake.getCurrentAmps());
+        panelsTelemetry.addData("Intake Baseline Amps", robot.intake.getBaselineAmps());
+        panelsTelemetry.addData("Transfer Amps", robot.transfer.getCurrentAmps());
+        panelsTelemetry.addData("Transfer Holding", robot.transfer.isHolding() ? 1.0 : 0.0);
 
         // timing
         panelsTelemetry.addData("Loop Time (ms)", robot.turret.getLoopMs());

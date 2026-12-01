@@ -31,7 +31,7 @@ public class Sator implements NextRobot {
         odometry = new Odometry();
         drivetrain = new Drivetrain();
         intake = new Intake();
-        transfer = new Transfer();
+        transfer = new Transfer(intake); // intake current tells the transfer when a ball came in
         turret = new Turret(odometry);
 
         Set<Mechanism> mechanismSet = new HashSet<>();
