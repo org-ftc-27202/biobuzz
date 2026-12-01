@@ -1,5 +1,6 @@
 package org.firstinspires.ftc.teamcode.opmodes;
 
+import static com.pedropathing.api.Paths.curve;
 import static com.pedropathing.api.Paths.line;
 
 import com.pedropathing.api.PoseFactory;
@@ -27,11 +28,11 @@ public class Paths {
         }
         startPose = p.of(MainTeleOp.RED_RESET_X, MainTeleOp.RED_RESET_Y, MainTeleOp.RED_RESET_HEADING_DEG);
         launchPose = p.of(61, 18, 90);
-        farLaunchPose = p.of(61, 110, 90);
+        farLaunchPose = p.of(61, 120, 90);
         flowerAprPose = p.of(25, 46, 180);
         flowerCollectPose = p.of(12, 46, 180);
-        flowerAprPose2 = p.of(48, 124, 90);
-        flowerCollectPose2 = p.of(48, 134, 90);
+        flowerAprPose2 = p.of(48, 120, 90);
+        flowerCollectPose2 = p.of(48, 130, 90);
         gardenPose = p.of(10.5, MainTeleOp.RED_RESET_Y+2, 195);
 
 
@@ -62,7 +63,7 @@ public class Paths {
                 Constants.foresightConfig.maxVelocityConstraint.at(35.0));
     }
     public Path backFromFlower2(){
-        return line(flowerCollectPose2, farLaunchPose).linear(flowerCollectPose2, farLaunchPose);
+        return curve(flowerCollectPose2, flowerAprPose2, farLaunchPose).linear(flowerCollectPose2, farLaunchPose);
     }
     public Path toFarGoal(){
         return line(launchPose, farLaunchPose).linear(launchPose, farLaunchPose);

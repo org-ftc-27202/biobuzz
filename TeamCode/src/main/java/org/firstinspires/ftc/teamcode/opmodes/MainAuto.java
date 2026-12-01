@@ -92,32 +92,42 @@ public class MainAuto extends NextOpMode {
                         ),
 
                         follow(follower, paths.backFromFlower()),
+                        robot.intake.setScooperStore(),
                         conditional(
                                 robot.turret.hiveTipped(),
                                 sequential( // Condition checked after path finishes
                                     follow(follower, paths.toFarGoal()),
+                                        robot.turret.setStateCommand(Turret.State.SHOOT),
                                         robot.transfer.launchCommand(),
                                         robot.intake.setStateCommand(Intake.State.FORWARDS),
+                                        robot.intake.setScooperCollect(),
                                         Commands.waitMs(2000),
                                         robot.turret.setStateCommand(Turret.State.ON),
                                         robot.transfer.setStateCommand(Transfer.State.FORWARDS),
                                         robot.intake.setStateCommand(Intake.State.FORWARDS)
                                 ), // Runs if true
 
-                                sequential(robot.turret.setStateCommand(Turret.State.SHOOT),
+                                sequential(
+                                        robot.turret.setStateCommand(Turret.State.SHOOT),
                                         robot.transfer.launchCommand(),
                                         robot.intake.setStateCommand(Intake.State.FORWARDS),
                                         Commands.waitMs(2000),
                                         robot.turret.setStateCommand(Turret.State.ON),
                                         robot.transfer.setStateCommand(Transfer.State.FORWARDS),
                                         robot.intake.setStateCommand(Intake.State.FORWARDS),
-                                        follow(follower, paths.toFarGoal())
+                                        follow(follower, paths.toFarGoal()),
+                                        robot.intake.setScooperCollect()
 
                                 )
                         ),
                         follow(follower, paths.toFlowerApr2()),
-                        follow(follower, paths.toFlowerCollect2()),
+                        robot.intake.setScooperCollect(),
+                        Groups.race(
+                                follow(follower, paths.toFlowerCollect2()),
+                                Commands.waitMs(2000)
+                        ),
                         follow(follower, paths.backFromFlower2()),
+                        robot.turret.setStateCommand(Turret.State.SHOOT),
                         robot.transfer.launchCommand(),
                         robot.intake.setStateCommand(Intake.State.FORWARDS),
                         Commands.waitMs(2000),

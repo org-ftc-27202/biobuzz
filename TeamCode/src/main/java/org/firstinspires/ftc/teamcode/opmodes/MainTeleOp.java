@@ -213,6 +213,7 @@ public class MainTeleOp extends NextOpMode {
         panelsTelemetry.addData("Intake Amps", robot.intake.getCurrentAmps());
         panelsTelemetry.addData("Intake Baseline Amps", robot.intake.getBaselineAmps());
         panelsTelemetry.addData("Transfer Amps", robot.transfer.getCurrentAmps());
+        panelsTelemetry.addData("Transfer Speed (ticks/s)", robot.transfer.getVelocityTicksPerSec());
         panelsTelemetry.addData("Transfer Holding", robot.transfer.isHolding() ? 1.0 : 0.0);
 
         // timing

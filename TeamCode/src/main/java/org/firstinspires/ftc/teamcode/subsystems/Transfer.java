@@ -1,6 +1,7 @@
 package org.firstinspires.ftc.teamcode.subsystems;
 
 import static dev.nextftc.units.Units.Amperes;
+import static dev.nextftc.units.Units.RadiansPerSecond;
 
 import com.pedropathing.ivy.Command;
 import com.pedropathing.ivy.commands.Commands;
@@ -53,6 +54,7 @@ public class Transfer implements Mechanism {
     private boolean feeding = false;      // running because the intake saw a ball (timed)
     private boolean overStall = false;
     private double amps = 0.0;
+    private double velocity = 0.0; // encoder ticks/s
 
     public Transfer(Intake intake) {
         this.intake = intake;
@@ -129,6 +131,10 @@ public class Transfer implements Mechanism {
         return amps;
     }
 
+    public double getVelocityTicksPerSec() {
+        return velocity;
+    }
+
 
     public Command setStateCommand(State state) {
         return Commands.instant(() -> setState(state));
@@ -159,6 +165,7 @@ public class Transfer implements Mechanism {
 
         if (!indexRunning) {
             amps = 0.0;
+            velocity = 0.0;
             return;
         }
 
@@ -166,7 +173,14 @@ public class Transfer implements Mechanism {
 
         // stalled = balls pushed up against the kicker
         boolean pastStartup = runTimer.milliseconds() > IndexerConfig.transferStartupIgnoreMs;
-        if (pastStartup && amps > IndexerConfig.transferStallAmps) {
+        // a new ball pushes into the ones already stalled, so the current is high right away;
+        // keep running a minimum time so it actually gets pulled in
+        boolean pastFeedMin = !feeding || feedTimer.milliseconds() >= IndexerConfig.transferFeedMinMs;
+        // stalled only when the current is high AND the motor has nearly stopped turning
+        velocity = Math.abs(transfer.getEncoderVelocity().into(RadiansPerSecond)); // = ticks/s (anglePerCount is 1)
+        boolean stalled = amps > IndexerConfig.transferStallAmps
+                && velocity < IndexerConfig.transferStallTicksPerSec;
+        if (pastStartup && pastFeedMin && stalled) {
             if (!overStall) {
                 overStall = true;
                 stallTimer.reset();
@@ -177,12 +191,7 @@ public class Transfer implements Mechanism {
         } else {
             overStall = false;
         }
-
-        // ran long enough for the new ball, stop again
-        if (feeding && feedTimer.milliseconds() >= IndexerConfig.transferFeedMs) {
-            indexRunning = false;
-            feeding = false;
-        }
+        // no time limit: keeps running until it stalls
     }
 
 
