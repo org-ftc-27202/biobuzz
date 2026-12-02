@@ -2,6 +2,7 @@ package org.firstinspires.ftc.teamcode.opmodes;
 
 import static com.pedropathing.api.Paths.curve;
 import static com.pedropathing.api.Paths.line;
+import static com.pedropathing.api.Paths.path;
 
 import com.pedropathing.api.PoseFactory;
 import com.pedropathing.math.Pose;
@@ -12,7 +13,7 @@ import org.firstinspires.ftc.teamcode.pedro.Constants;
 public class Paths {
     private Alliance alliance;
     private final PoseFactory p = PoseFactory.degrees();
-    private final Pose startPose, launchPose, flowerAprPose, flowerCollectPose, gardenPose, farLaunchPose, flowerAprPose2, flowerCollectPose2;
+    private final Pose parkPose, startPose, launchPose, flowerAprPose, flowerCollectPose, gardenPose, farLaunchPose, flowerAprPose2, flowerCollectPose2;
 
 
 
@@ -27,13 +28,14 @@ public class Paths {
         p.mirrorX(70.75);
         }
         startPose = p.of(MainTeleOp.RED_RESET_X, MainTeleOp.RED_RESET_Y, MainTeleOp.RED_RESET_HEADING_DEG);
-        launchPose = p.of(61, 18, 90);
-        farLaunchPose = p.of(61, 120, 90);
+        launchPose = p.of(62, 18, 90);
+        farLaunchPose = p.of(62, 125, 90);
         flowerAprPose = p.of(25, 46, 180);
         flowerCollectPose = p.of(12, 46, 180);
-        flowerAprPose2 = p.of(48, 120, 90);
+        flowerAprPose2 = p.of(48, 118.5, 90);
         flowerCollectPose2 = p.of(48, 130, 90);
         gardenPose = p.of(10.5, MainTeleOp.RED_RESET_Y+2, 195);
+        parkPose = p.of(10.5, 120, 90);
 
 
 
@@ -55,7 +57,7 @@ public class Paths {
         return line(flowerCollectPose, launchPose).linear(flowerCollectPose, launchPose);
     }
     public Path toFlowerApr2(){
-        return line(farLaunchPose, flowerAprPose2).linear(farLaunchPose, flowerAprPose2);
+        return path(line(launchPose, farLaunchPose).linear(launchPose, farLaunchPose), line(farLaunchPose, flowerAprPose2).linear(farLaunchPose, flowerAprPose2));
     }
     public Path toFlowerCollect2(){
         return line(flowerAprPose2, flowerCollectPose2).constant(flowerCollectPose2).with(
@@ -63,7 +65,10 @@ public class Paths {
                 Constants.foresightConfig.maxVelocityConstraint.at(35.0));
     }
     public Path backFromFlower2(){
-        return curve(flowerCollectPose2, flowerAprPose2, farLaunchPose).linear(flowerCollectPose2, farLaunchPose);
+        return path(line(flowerCollectPose2, flowerAprPose2).linear(flowerCollectPose2, farLaunchPose),line(flowerAprPose2, farLaunchPose).linear(flowerCollectPose2, farLaunchPose));
+    }
+    public Path toPark(){
+        return curve(farLaunchPose, flowerAprPose2, parkPose).linear(farLaunchPose, parkPose);
     }
     public Path toFarGoal(){
         return line(launchPose, farLaunchPose).linear(launchPose, farLaunchPose);

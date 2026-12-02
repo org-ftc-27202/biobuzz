@@ -220,8 +220,11 @@ public class TurretZero extends LinearOpMode {
                 telemetry.addData("Looking For Tag", tagId);
                 if (ourTag) {
                     telemetry.addData("Limelight tx", "%.2f  (+ = hive is right of the camera)", tx);
+                    // same math as Turret.correctEncoderFromVision: aim at the tag's real spot, not the hive center
+                    double turretTx = TurretPIDs.limelightTxReversed ? -tx : tx;
+                    double tagDeg = Turret.goalAngle(x, y, heading, zone.tagXInches(), zone.tagYInches());
                     telemetry.addData("Turret Angle From Vision", "%.1f  (encoder says %.1f)",
-                            goalDeg - (tx - TurretPIDs.limelightTxAim), turretDeg);
+                            tagDeg - (turretTx - TurretPIDs.limelightTxAtTag), turretDeg);
                 }
             }
 

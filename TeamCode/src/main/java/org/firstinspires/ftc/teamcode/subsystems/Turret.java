@@ -73,7 +73,7 @@ public class Turret implements Mechanism {
     private static final double MIN_VOLTS = 0.015;
     private static final double MAX_VOLTS = 3.230;
     public static final double PULLEY_RATIO = 55.0 / 109.0; // turret degrees per encoder degree
-    public static final double TURRET_ZERO_DEG = 78.1; // todo: re-find with Turret Zero tuner
+    public static final double TURRET_ZERO_DEG = 163.9; // todo: re-find with Turret Zero tuner
 
     // how far the turret may turn from forward (- = left, + = right)
     public static final double LEFT_BOUND = -88.6;
@@ -98,9 +98,10 @@ public class Turret implements Mechanism {
     // the tx aim point (TurretPIDs.limelightTxAim) is the tx read when the turret is aimed perfectly;
     // find it in the tester: aim the turret at the hive by hand and read "Limelight tx"
     private static final long LIMELIGHT_MAX_STALENESS_MS = 100; // ignore old results
-    // encoder correction only learns while the turret is moving slowly (fast spins blur the image)
-    private static final double CORRECTION_MAX_TURRET_SPEED = 30.0; // deg/s
-    private static final double CORRECTION_GAIN = 0.1;             // 0-1 per loop; smaller = smoother
+    // encoder correction only learns while the camera is turning slowly, counting BOTH the turret turning
+    // and the robot turning: fast turns blur the image, and the image is a bit older than the odometry
+    private static final double CORRECTION_MAX_CAMERA_SPEED = 30.0; // deg/s
+    private static final double CORRECTION_GAIN = 0.1;             // 0-1 per new Limelight frame; smaller = smoother
     private static final double MAX_ENCODER_CORRECTION_DEG = 45.0; // never shift the encoder more than this
 
     // ---- hive tipped check ----
@@ -148,6 +149,9 @@ public class Turret implements Mechanism {
     private double targetDeg = 0.0;
     private double turretSpeed = 0.0; // deg/s
     private final ElapsedTime speedTimer = new ElapsedTime();
+    private double lastHeadingDeg = Double.NaN; // robot heading last loop (NaN = not read yet this run)
+    private double headingSpeed = 0.0;          // robot turn rate, deg/s (+ = counterclockwise)
+    private double visionTurretErrorDeg = 0.0;  // turret angle per Limelight minus per encoder, last correction
 
     // limelight
     private Limelight3A limelight;
@@ -232,6 +236,8 @@ public class Turret implements Mechanism {
         safetyStopped = false;
         resetHiveCheck();
         encoderStarted = false; // re-read the encoder and re-pick revolutions
+        lastHeadingDeg = Double.NaN;
+        headingSpeed = 0.0;
         integralSum = 0.0;
         lastError = 0.0;
         lastPower = 0.0;
@@ -536,19 +542,45 @@ public class Turret implements Mechanism {
         return Double.isNaN(best) ? AngleUnit.normalizeDegrees(angle) : best;
     }
 
-    // the Limelight says where the hive is relative to the turret, odometry says where the hive is relative
-    // to the robot. together they give the turret's true angle, which keeps the encoder honest.
+    // turn rate of the robot from odometry, for the correction's "camera turning too fast" check
+    private void updateHeadingSpeed(double seconds) {
+        double headingDeg = Math.toDegrees(odometry.getHeading());
+        if (!Double.isNaN(lastHeadingDeg) && seconds > 0) {
+            headingSpeed = AngleUnit.normalizeDegrees(headingDeg - lastHeadingDeg) / seconds;
+        }
+        lastHeadingDeg = headingDeg;
+    }
+
+    // turret angle per Limelight minus per encoder, from the last correction (for graphing)
+    public double getVisionTurretErrorDegrees() {
+        return visionTurretErrorDeg;
+    }
+
+    // fixes the turret's zero when the belt skips. the Limelight says where the TAG is relative to the
+    // turret, odometry says where the tag is relative to the robot: together they give the turret's true
+    // angle. uses the tag's real spot (FieldZones tagOffset), not the hive center, since the tag is off to
+    // the side: aiming at the hive center would teach the encoder an error that changes with distance.
     private void correctEncoderFromVision() {
-        if (Math.abs(turretSpeed) > CORRECTION_MAX_TURRET_SPEED) {
+        // one correction per new picture; repeating a frame on every loop would over-count it
+        if (!newLimelightFrame) {
             return;
         }
-        // only when we know where THIS tag's hive is; with 4 hives, the default spot may be the wrong one
-        if (!zoneHasAimSpot()) {
+        // the camera's turn rate on the field = robot turning minus turret turning (turret + = clockwise)
+        double cameraSpeed = headingSpeed - turretSpeed;
+        if (Math.abs(cameraSpeed) > CORRECTION_MAX_CAMERA_SPEED
+                || Math.abs(turretSpeed) > CORRECTION_MAX_CAMERA_SPEED) {
             return;
         }
-        double hiveFromRobot = goalAngle(odometry.getX(), odometry.getY(), odometry.getHeading(), goalX, goalY);
-        double trueTurretDeg = physicalTurretAngle(hiveFromRobot - (visionTx - TurretPIDs.limelightTxAim));
+        // only when we know where THIS tag is (with 4 hives the default spot may be the wrong one),
+        // and odometry has a real position
+        if (!zoneHasAimSpot() || !odometry.hasPose()) {
+            return;
+        }
+        double tagFromRobot = goalAngle(odometry.getX(), odometry.getY(), odometry.getHeading(),
+                zone.tagXInches(), zone.tagYInches());
+        double trueTurretDeg = physicalTurretAngle(tagFromRobot - (visionTx - TurretPIDs.limelightTxAtTag));
         double diff = trueTurretDeg - turretDeg;
+        visionTurretErrorDeg = diff;
 
         // off by a whole encoder lap (e.g. the turret didn't start near forward): fix the lap count instead
         double turretDegPerEncoderTurn = 360.0 * PULLEY_RATIO;
@@ -685,6 +717,7 @@ public class Turret implements Mechanism {
         if (seconds > 0) {
             turretSpeed = (turretDeg - previousDeg) / seconds;
         }
+        updateHeadingSpeed(seconds);
     }
 
     // angle the turret should point, relative to the robot's front (+ = right).

@@ -1,6 +1,7 @@
 package org.firstinspires.ftc.teamcode.subsystems;
 
 import static dev.nextftc.units.Units.Amperes;
+import static dev.nextftc.units.Units.Radians;
 import static dev.nextftc.units.Units.RadiansPerSecond;
 
 import com.pedropathing.ivy.Command;
@@ -16,7 +17,6 @@ import dev.nextftc.robot.Mechanism;
 public class Transfer implements Mechanism {
 
     private final ElapsedTime msTimer = new ElapsedTime();
-    private double ms = 0.0;
     private boolean launchBoot1 = false;
     private boolean launchBoot2 = false;
     private final static double KICK = 0.65;
@@ -24,7 +24,7 @@ public class Transfer implements Mechanism {
     private final static double OPEN = 0.117;
     // remade every run in configure() (see Sator.resetHardware)
     private NextMotor transfer = new NextMotor("transfer");
-    private final NextServo kicker = new NextServo("kicker");
+    private NextServo kicker = new NextServo("kicker");
 
     // the intake tells us when a ball came in (INDEX state)
     private final Intake intake;
@@ -54,7 +54,14 @@ public class Transfer implements Mechanism {
     private boolean feeding = false;      // running because the intake saw a ball (timed)
     private boolean overStall = false;
     private double amps = 0.0;
+    private double smoothedAmps = Double.NaN; // NaN = start from the next reading
     private double velocity = 0.0; // encoder ticks/s
+    private double runStartTicks = Double.NaN; // encoder position when this index run started (NaN = read next loop)
+    private boolean encoderWorking = false;    // encoder has moved this run, so its speed can be trusted
+    private String stopReason = "-";           // why the last index run stopped (for telemetry)
+
+    // backup (gamepad2): while held, run forwards and ignore the stall stop
+    private boolean stopOverride = false;
 
     public Transfer(Intake intake) {
         this.intake = intake;
@@ -63,30 +70,50 @@ public class Transfer implements Mechanism {
     // call at the start of every run, after Sator.resetHardware()
     public void configure() {
         transfer = new NextMotor("transfer");
+        kicker = new NextServo("kicker");
         // a launch still going when the last run stopped shouldn't carry into this one
         launchBoot1 = false;
         launchBoot2 = false;
         transfer.setZeroPowerBehavior(NextMotor.ZeroPowerBehavior.BRAKE);
         transfer.setDirection(NextMotor.Direction.FORWARD);
+        // hold the kicker closed from the start, so balls stall against it (otherwise the servo is
+        // unpowered until the first shot and the balls can push it open)
+        kicker.setPosition(BLOCK);
+        encoderWorking = false; // re-check the encoder every run
+        stopReason = "-";
+        stopOverride = false;
         if (currentState == State.INDEX) {
             startIndexRun(false);
         }
     }
 
-    public void setPower(double power) {
-        transfer.setThrottle(power);
-
-    }
-
+    // the power is sent in periodic() every loop
     public void setState(State state) {
         if (state == State.INDEX && currentState != State.INDEX) {
             intake.consumeBallPassed(); // a ball seen before indexing started shouldn't count
             startIndexRun(false);       // first push everything up until it stalls
         }
         this.currentState = state;
-        if (!isLaunching()) {
-            setPower(state == State.INDEX ? indexPower() : state.power);
+    }
+
+    /**
+     * Backup for when the stall stop misfires: while on, the transfer runs forwards no matter what
+     * (a shot still takes priority). When it's turned off while indexing, it pushes the balls back up
+     * until they stall again, so the stall check starts fresh.
+     */
+    public void setStopOverride(boolean on) {
+        if (!on && stopOverride && currentState == State.INDEX) {
+            startIndexRun(false);
         }
+        stopOverride = on;
+    }
+
+    public boolean isStopOverridden() {
+        return stopOverride;
+    }
+
+    public Command stopOverrideCommand(boolean on) {
+        return Commands.instant(() -> setStopOverride(on));
     }
 
     public State getState() {
@@ -114,10 +141,6 @@ public class Transfer implements Mechanism {
         launchBoot2 = false;
     }
 
-    public boolean isLaunching() {
-        return launchBoot1 || launchBoot2;
-    }
-
     /** INDEX state: true while stopped with balls stalled against the kicker. */
     public boolean isHolding() {
         return currentState == State.INDEX && !indexRunning;
@@ -131,8 +154,22 @@ public class Transfer implements Mechanism {
         return amps;
     }
 
+    public double getSmoothedAmps() {
+        return Double.isNaN(smoothedAmps) ? 0.0 : smoothedAmps;
+    }
+
     public double getVelocityTicksPerSec() {
         return velocity;
+    }
+
+    /** False until the transfer encoder has moved this run; until then only current can stop it. */
+    public boolean isEncoderWorking() {
+        return encoderWorking;
+    }
+
+    /** Why the last index run stopped: "current", "encoder", "current+encoder", or "-". */
+    public String getStopReason() {
+        return stopReason;
     }
 
 
@@ -149,6 +186,8 @@ public class Transfer implements Mechanism {
         indexRunning = true;
         feeding = feed;
         overStall = false;
+        smoothedAmps = Double.NaN;
+        runStartTicks = Double.NaN;
         runTimer.reset();
         feedTimer.reset();
     }
@@ -164,34 +203,52 @@ public class Transfer implements Mechanism {
         }
 
         if (!indexRunning) {
-            amps = 0.0;
-            velocity = 0.0;
+            clearReadings();
             return;
         }
 
         amps = transfer.getCurrent().into(Amperes);
+        // smooth the current so one noisy reading just under the limit doesn't restart the stall timer
+        double alpha = Math.max(0.0, Math.min(1.0, IndexerConfig.transferAmpsSmoothing));
+        smoothedAmps = Double.isNaN(smoothedAmps) ? amps : smoothedAmps + alpha * (amps - smoothedAmps);
+
+        // encoder (anglePerCount is 1, so radians = ticks). only trusted once it has actually moved this
+        // run: with no encoder plugged in it reads 0 speed, which would look like a stall all the time
+        velocity = Math.abs(transfer.getEncoderVelocity().into(RadiansPerSecond));
+        double ticks = transfer.getEncoderPosition().into(Radians);
+        if (Double.isNaN(runStartTicks)) {
+            runStartTicks = ticks;
+        } else if (Math.abs(ticks - runStartTicks) >= IndexerConfig.transferEncoderMinTicks) {
+            encoderWorking = true;
+        }
 
         // stalled = balls pushed up against the kicker
         boolean pastStartup = runTimer.milliseconds() > IndexerConfig.transferStartupIgnoreMs;
         // a new ball pushes into the ones already stalled, so the current is high right away;
         // keep running a minimum time so it actually gets pulled in
         boolean pastFeedMin = !feeding || feedTimer.milliseconds() >= IndexerConfig.transferFeedMinMs;
-        // stalled only when the current is high AND the motor has nearly stopped turning
-        velocity = Math.abs(transfer.getEncoderVelocity().into(RadiansPerSecond)); // = ticks/s (anglePerCount is 1)
-        boolean stalled = amps > IndexerConfig.transferStallAmps
-                && velocity < IndexerConfig.transferStallTicksPerSec;
-        if (pastStartup && pastFeedMin && stalled) {
+        // EITHER sign is enough: high current, OR the motor has (nearly) stopped turning
+        boolean currentStall = smoothedAmps > IndexerConfig.transferStallAmps;
+        boolean encoderStall = encoderWorking && velocity < IndexerConfig.transferStallTicksPerSec;
+        if (pastStartup && pastFeedMin && (currentStall || encoderStall)) {
             if (!overStall) {
                 overStall = true;
                 stallTimer.reset();
             } else if (stallTimer.milliseconds() >= IndexerConfig.transferStallConfirmMs) {
                 indexRunning = false;
                 feeding = false;
+                stopReason = currentStall && encoderStall ? "current+encoder" : currentStall ? "current" : "encoder";
             }
         } else {
             overStall = false;
         }
         // no time limit: keeps running until it stalls
+    }
+
+    // nothing is measured outside an index run, so the graphs drop to 0
+    private void clearReadings() {
+        amps = 0.0;
+        velocity = 0.0;
     }
 
 
@@ -224,11 +281,14 @@ public class Transfer implements Mechanism {
             return;
         }
 
-        if (currentState == State.INDEX) {
+        if (stopOverride) {
+            clearReadings();
+            transfer.setThrottle(IndexerConfig.transferPower);
+        } else if (currentState == State.INDEX) {
             updateIndex();
             transfer.setThrottle(indexPower());
         } else {
-            amps = 0.0;
+            clearReadings();
             transfer.setThrottle(currentState.power);
         }
     }

@@ -70,20 +70,13 @@ public class MainAuto extends NextOpMode {
                         robot.turret.toggleAimCommand(),
                         robot.turret.setStateCommand(Turret.State.ON),
                         robot.intake.setStateCommand(Intake.State.FORWARDS),
-                        robot.transfer.setStateCommand(Transfer.State.FORWARDS),
+                        robot.transfer.setStateCommand(Transfer.State.INDEX),
                         // Pause briefly
                         Commands.waitMs(2000),
                         robot.intake.setStateCommand(Intake.State.FORWARDS),
-                        robot.transfer.setStateCommand(Transfer.State.FORWARDS),
+                        robot.transfer.setStateCommand(Transfer.State.INDEX),
                         robot.intake.setScooperCollect(),
-                        // Spin right for 1.0 second
-                        robot.turret.setStateCommand(Turret.State.SHOOT),
-                        robot.transfer.launchCommand(),
-                        robot.intake.setStateCommand(Intake.State.FORWARDS),
-                        Commands.waitMs(2000),
-                        robot.turret.setStateCommand(Turret.State.ON),
-                        robot.transfer.setStateCommand(Transfer.State.FORWARDS),
-                        robot.intake.setStateCommand(Intake.State.FORWARDS),
+                        robot.shootCommand(),
 
                         follow(follower, paths.toFlowerApr()),
                         Groups.race(
@@ -96,47 +89,26 @@ public class MainAuto extends NextOpMode {
                         conditional(
                                 robot.turret.hiveTipped(),
                                 sequential( // Condition checked after path finishes
-                                    follow(follower, paths.toFarGoal()),
-                                        robot.turret.setStateCommand(Turret.State.SHOOT),
-                                        robot.transfer.launchCommand(),
-                                        robot.intake.setStateCommand(Intake.State.FORWARDS),
+                                        follow(follower, paths.toFlowerApr2()),
                                         robot.intake.setScooperCollect(),
-                                        Commands.waitMs(2000),
-                                        robot.turret.setStateCommand(Turret.State.ON),
-                                        robot.transfer.setStateCommand(Transfer.State.FORWARDS),
-                                        robot.intake.setStateCommand(Intake.State.FORWARDS)
+                                        robot.shootCommand()
                                 ), // Runs if true
 
                                 sequential(
-                                        robot.turret.setStateCommand(Turret.State.SHOOT),
-                                        robot.transfer.launchCommand(),
-                                        robot.intake.setStateCommand(Intake.State.FORWARDS),
-                                        Commands.waitMs(2000),
-                                        robot.turret.setStateCommand(Turret.State.ON),
-                                        robot.transfer.setStateCommand(Transfer.State.FORWARDS),
-                                        robot.intake.setStateCommand(Intake.State.FORWARDS),
-                                        follow(follower, paths.toFarGoal()),
+                                        robot.shootCommand(),
+                                        follow(follower, paths.toFlowerApr2()),
                                         robot.intake.setScooperCollect()
 
                                 )
                         ),
-                        follow(follower, paths.toFlowerApr2()),
                         robot.intake.setScooperCollect(),
                         Groups.race(
                                 follow(follower, paths.toFlowerCollect2()),
                                 Commands.waitMs(2000)
                         ),
                         follow(follower, paths.backFromFlower2()),
-                        robot.turret.setStateCommand(Turret.State.SHOOT),
-                        robot.transfer.launchCommand(),
-                        robot.intake.setStateCommand(Intake.State.FORWARDS),
-                        Commands.waitMs(2000),
-                        robot.turret.setStateCommand(Turret.State.ON),
-                        robot.transfer.setStateCommand(Transfer.State.FORWARDS),
-                        robot.intake.setStateCommand(Intake.State.FORWARDS)
-
-
-                                // Stop drivetrain
+                        robot.shootCommand(),
+                        follow(follower, paths.toPark())
                 )
         );
     }

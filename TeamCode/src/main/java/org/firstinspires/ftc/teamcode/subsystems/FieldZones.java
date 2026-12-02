@@ -32,6 +32,9 @@ public final class FieldZones {
         public final double x1, y1, x2, y2; // tiles, x1 < x2, y1 < y2
         public final int tagId;
         private double aimXTiles = Double.NaN, aimYTiles = Double.NaN;
+        // where the tag actually is compared to the hive center, in INCHES (field x / y, same frame as
+        // odometry). the tags are not on the hive center, so the Limelight correction needs this.
+        private double tagOffsetXInches = 0.0, tagOffsetYInches = 0.0;
 
         Zone(String name, double x1, double y1, double x2, double y2, int tagId) {
             this.name = name;
@@ -47,6 +50,22 @@ public final class FieldZones {
             aimXTiles = xTiles;
             aimYTiles = yTiles;
             return this;
+        }
+
+        // tag position = hive center + this, in inches (+x = right, +y = up the field)
+        Zone tagOffset(double xInches, double yInches) {
+            tagOffsetXInches = xInches;
+            tagOffsetYInches = yInches;
+            return this;
+        }
+
+        // the tag's position on the field, in inches (only meaningful when hasAimSpot())
+        public double tagXInches() {
+            return aimXInches() + tagOffsetXInches;
+        }
+
+        public double tagYInches() {
+            return aimYInches() + tagOffsetYInches;
         }
 
         public boolean hasAimSpot() {
@@ -76,20 +95,26 @@ public final class FieldZones {
     public static final double BLUE_NEAR_HIVE_X = 6.0 - RED_NEAR_HIVE_X, BLUE_NEAR_HIVE_Y = RED_NEAR_HIVE_Y; // tags 40, 39
     public static final double BLUE_FAR_HIVE_X = 6.0 - RED_FAR_HIVE_X, BLUE_FAR_HIVE_Y = RED_FAR_HIVE_Y;     // tags 43, 44
 
-    // ---- RED: split at x = 2.5 tiles and y = 3 tiles ----
+    // ---- tag offsets ----
+    // each tag is TAG_OFFSET_X inches from its hive's center in x, on the side facing its zone:
+    // zones left of the hive see the tag at -TAG_OFFSET_X, zones right of it see the one at +TAG_OFFSET_X.
+    // (.tagOffset(xInches, yInches): +x = right, +y = up the field. no tagOffset = tag on the center.)
+    public static final double TAG_OFFSET_X = 1.5;
+
+    // ---- RED: split at x = 2.5 tiles (the hives' x) and y = 3 tiles ----
     public static final Zone[] RED = {
-            new Zone("red orange", 0.0, 0.0, 2.5, 3.0, 35).aimAt(RED_NEAR_HIVE_X, RED_NEAR_HIVE_Y),
-            new Zone("red green", 2.5, 0.0, 6.0, 3.0, 36).aimAt(RED_NEAR_HIVE_X, RED_NEAR_HIVE_Y),
-            new Zone("red blue", 0.0, 3.0, 2.5, 6.0, 32).aimAt(RED_FAR_HIVE_X, RED_FAR_HIVE_Y),
-            new Zone("red purple", 2.5, 3.0, 6.0, 6.0, 31).aimAt(RED_FAR_HIVE_X, RED_FAR_HIVE_Y),
+            new Zone("red orange", 0.0, 0.0, 2.5, 3.0, 35).aimAt(RED_NEAR_HIVE_X, RED_NEAR_HIVE_Y).tagOffset(-TAG_OFFSET_X, 0.0),
+            new Zone("red green", 2.5, 0.0, 6.0, 3.0, 36).aimAt(RED_NEAR_HIVE_X, RED_NEAR_HIVE_Y).tagOffset(TAG_OFFSET_X, 0.0),
+            new Zone("red blue", 0.0, 3.0, 2.5, 6.0, 32).aimAt(RED_FAR_HIVE_X, RED_FAR_HIVE_Y).tagOffset(-TAG_OFFSET_X, 0.0),
+            new Zone("red purple", 2.5, 3.0, 6.0, 6.0, 31).aimAt(RED_FAR_HIVE_X, RED_FAR_HIVE_Y).tagOffset(TAG_OFFSET_X, 0.0),
     };
 
-    // ---- BLUE: mirror of red, split at x = 3.5 tiles and y = 3 tiles ----
+    // ---- BLUE: mirror of red, split at x = 3.5 tiles (the hives' x) and y = 3 tiles ----
     public static final Zone[] BLUE = {
-            new Zone("blue orange", 3.5, 0.0, 6.0, 3.0, 40).aimAt(BLUE_NEAR_HIVE_X, BLUE_NEAR_HIVE_Y),
-            new Zone("blue green", 0.0, 0.0, 3.5, 3.0, 39).aimAt(BLUE_NEAR_HIVE_X, BLUE_NEAR_HIVE_Y),
-            new Zone("blue blue", 3.5, 3.0, 6.0, 6.0, 43).aimAt(BLUE_FAR_HIVE_X, BLUE_FAR_HIVE_Y),
-            new Zone("blue purple", 0.0, 3.0, 3.5, 6.0, 44).aimAt(BLUE_FAR_HIVE_X, BLUE_FAR_HIVE_Y),
+            new Zone("blue orange", 3.5, 0.0, 6.0, 3.0, 40).aimAt(BLUE_NEAR_HIVE_X, BLUE_NEAR_HIVE_Y).tagOffset(TAG_OFFSET_X, 0.0),
+            new Zone("blue green", 0.0, 0.0, 3.5, 3.0, 39).aimAt(BLUE_NEAR_HIVE_X, BLUE_NEAR_HIVE_Y).tagOffset(-TAG_OFFSET_X, 0.0),
+            new Zone("blue blue", 3.5, 3.0, 6.0, 6.0, 43).aimAt(BLUE_FAR_HIVE_X, BLUE_FAR_HIVE_Y).tagOffset(TAG_OFFSET_X, 0.0),
+            new Zone("blue purple", 0.0, 3.0, 3.5, 6.0, 44).aimAt(BLUE_FAR_HIVE_X, BLUE_FAR_HIVE_Y).tagOffset(-TAG_OFFSET_X, 0.0),
     };
 
     /**

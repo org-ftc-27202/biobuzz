@@ -1,5 +1,9 @@
 package org.firstinspires.ftc.teamcode;
 
+import com.pedropathing.ivy.Command;
+import com.pedropathing.ivy.commands.Commands;
+import com.pedropathing.ivy.groups.Groups;
+
 import dev.nextftc.hardware.actuators.NextMotor;
 import dev.nextftc.robot.Mechanism;
 import dev.nextftc.robot.NextRobot;
@@ -61,6 +65,29 @@ public class Sator implements NextRobot {
      */
     public void resetHardware() {
         NextMotor.Companion.getMotorEventLoop().clear();
+    }
+
+    // how long a launch takes in auto before going back to index
+    public static final long SHOOT_TIME_MS = 2000;
+
+    /**
+     * One full shot for auto: open the stopper and launch, wait for the balls to go out,
+     * then go back to spun-up + indexing so the next balls get picked up.
+     */
+    public Command shootCommand() {
+        return shootCommand(SHOOT_TIME_MS);
+    }
+
+    public Command shootCommand(long shootTimeMs) {
+        return Groups.sequential(
+                turret.setStateCommand(Turret.State.SHOOT),
+                transfer.launchCommand(),
+                intake.setStateCommand(Intake.State.FORWARDS),
+                Commands.waitMs(shootTimeMs),
+                turret.setStateCommand(Turret.State.ON),
+                transfer.setStateCommand(Transfer.State.INDEX),
+                intake.setStateCommand(Intake.State.FORWARDS)
+        );
     }
 
     @NotNull

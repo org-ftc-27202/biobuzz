@@ -38,4 +38,7 @@ public class TurretPIDs {
     // ---- Limelight aim ----
     public static double limelightTxAim = 0.0;        // tx when the turret is aimed perfectly at the hive
     public static boolean limelightTxReversed = true; // true if the turret moves AWAY from the tag when it locks on
+    // tx when the turret points EXACTLY at the tag (not the hive): 0 if the camera looks straight down the
+    // turret. used to fix the turret's zero after a belt skip, so set it if the camera is mounted angled
+    public static double limelightTxAtTag = 0.0;
 }
