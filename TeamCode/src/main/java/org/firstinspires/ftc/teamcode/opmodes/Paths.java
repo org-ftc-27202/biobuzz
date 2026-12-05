@@ -31,11 +31,11 @@ public class Paths {
         launchPose = p.of(62, 18, 90);
         farLaunchPose = p.of(62, 125, 90);
         flowerAprPose = p.of(25, 46, 180);
-        flowerCollectPose = p.of(12, 46, 180);
+        flowerCollectPose = p.of(12.5, 46, 180);
         flowerAprPose2 = p.of(48, 118.5, 90);
-        flowerCollectPose2 = p.of(48, 130, 90);
+        flowerCollectPose2 = p.of(48, 128, 90);
         gardenPose = p.of(10.5, MainTeleOp.RED_RESET_Y+2, 195);
-        parkPose = p.of(10.5, 120, 90);
+        parkPose = p.of(15.5, 88, 270);
 
 
 
@@ -57,7 +57,7 @@ public class Paths {
         return line(flowerCollectPose, launchPose).linear(flowerCollectPose, launchPose);
     }
     public Path toFlowerApr2(){
-        return path(line(launchPose, farLaunchPose).linear(launchPose, farLaunchPose), line(farLaunchPose, flowerAprPose2).linear(farLaunchPose, flowerAprPose2));
+        return path(line(launchPose, farLaunchPose).linear(launchPose, farLaunchPose).with(Constants.foresightConfig.brakeAggression.at(0.8)), line(farLaunchPose, flowerAprPose2).linear(farLaunchPose, flowerAprPose2));
     }
     public Path toFlowerCollect2(){
         return line(flowerAprPose2, flowerCollectPose2).constant(flowerCollectPose2).with(

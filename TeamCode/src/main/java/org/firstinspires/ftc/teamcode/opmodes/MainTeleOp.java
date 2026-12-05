@@ -12,7 +12,6 @@ import dev.nextftc.robot.opmode.NextOpMode;
 import dev.nextftc.robot.opmode.NextTeleop;
 import dev.nextftc.robot.triggers.CommandGamepad;
 import org.firstinspires.ftc.teamcode.Sator;
-import org.firstinspires.ftc.teamcode.configs.IndexerConfig;
 import org.firstinspires.ftc.teamcode.subsystems.Intake;
 import org.firstinspires.ftc.teamcode.subsystems.Transfer;
 import org.firstinspires.ftc.teamcode.subsystems.Turret;
@@ -47,6 +46,19 @@ public class MainTeleOp extends NextOpMode {
         } else {
             robot.odometry.setPose(BLUE_RESET_X, BLUE_RESET_Y, Math.toRadians(BLUE_RESET_HEADING_DEG));
         }
+    }
+
+    private boolean limelightStarted = false;
+
+    // runs over and over during INIT
+    @Override
+    public void disabledPeriodic() {
+        if (!limelightStarted) {
+            robot.turret.startLimelightForInit();
+            limelightStarted = true;
+        }
+        telemetry.addData("Limelight", robot.turret.getLimelightStatus());
+        telemetry.update();
     }
 
     @Override
@@ -108,13 +120,13 @@ public class MainTeleOp extends NextOpMode {
         operator.dpadUp().onTrue(Commands.instant(robot.turret::hoodNudgeUp));
         operator.dpadDown().onTrue(Commands.instant(robot.turret::hoodNudgeDown));
 
-        // gamepad2 right bumper (hold): backup if the transfer's stall stop misfires.
-        // runs the transfer forwards while held; on release it goes back to normal indexing
+        // gamepad2 right bumper (hold): backup if the beam break misfires.
+        // runs the transfer forwards while held (even when full); on release it goes back to normal indexing
         operator.rightBumper().onTrue(robot.transfer.stopOverrideCommand(true));
         operator.rightBumper().onFalse(robot.transfer.stopOverrideCommand(false));
 
         // intake OFF -> FORWARDS -> BACKWARDS -> FORWARDS -> etc.
-        // transfer OFF -> INDEX (stops when balls stall, feeds when intake sees a ball) -> BACKWARDS -> INDEX -> etc.
+        // transfer OFF -> INDEX (runs until the beam break sees 4 balls, then stops + intake off) -> BACKWARDS -> INDEX -> etc.
         driver.rightTrigger().isOver(0.5).onTrue(
                 parallel(
                         robot.intake.toggleCommand(),
@@ -183,14 +195,10 @@ public class MainTeleOp extends NextOpMode {
         telemetry.addData("Intake State", robot.intake.getState());
         telemetry.addData("Transfer State", "%s%s", robot.transfer.getState(),
                 robot.transfer.isStopOverridden() ? " (OVERRIDE - gp2 right bumper)"
-                        : robot.transfer.isHolding() ? " (holding)"
-                        : robot.transfer.isFeeding() ? " (feeding ball)" : "");
-        telemetry.addData("Intake / Transfer Amps", "%.2f / %.2f",
-                robot.intake.getCurrentAmps(), robot.transfer.getCurrentAmps());
-        telemetry.addData("Transfer Encoder", "%s, %.0f ticks/s, last stop: %s",
-                robot.transfer.isEncoderWorking() ? "working" : "NOT MOVING (current only)",
-                robot.transfer.getVelocityTicksPerSec(), robot.transfer.getStopReason());
-        telemetry.addData("Balls Seen By Intake", robot.intake.getBallCount());
+                        : robot.transfer.isHolding() ? " (holding, full)" : "");
+        telemetry.addData("Beam Break", !robot.transfer.isBeamBreakConnected() ? "NOT FOUND in config"
+                : robot.transfer.isFull() ? "BROKEN - 4 balls (full)"
+                : robot.transfer.isBeamBroken() ? "broken (confirming...)" : "clear");
         telemetry.addData("Turret State", robot.turret.getState());
         telemetry.addData("Turret Target Velocity", robot.turret.getTurretTarget());
         telemetry.addData("Turret Current Velocity", robot.turret.getTurretVelocity());
@@ -222,12 +230,8 @@ public class MainTeleOp extends NextOpMode {
         panelsTelemetry.addData("-Six Baseline", -6.0);
 
         // indexing, for graphing while tuning configs/IndexerConfig
-        panelsTelemetry.addData("Intake Amps", robot.intake.getCurrentAmps());
-        panelsTelemetry.addData("Intake Baseline Amps", robot.intake.getBaselineAmps());
-        panelsTelemetry.addData("Transfer Amps", robot.transfer.getCurrentAmps());
-        panelsTelemetry.addData("Transfer Amps Smoothed", robot.transfer.getSmoothedAmps());
-        panelsTelemetry.addData("Transfer Stall Amps", IndexerConfig.transferStallAmps);
-        panelsTelemetry.addData("Transfer Speed (ticks/s)", robot.transfer.getVelocityTicksPerSec());
+        panelsTelemetry.addData("Beam Broken", robot.transfer.isBeamBroken() ? 1.0 : 0.0);
+        panelsTelemetry.addData("Full (4 balls)", robot.transfer.isFull() ? 1.0 : 0.0);
         panelsTelemetry.addData("Transfer Holding", robot.transfer.isHolding() ? 1.0 : 0.0);
 
         // timing

@@ -36,6 +36,19 @@ public class MainAuto extends NextOpMode {
         this.robot = robot;
     }
 
+    private boolean limelightStarted = false;
+
+    // runs over and over during INIT
+    @Override
+    public void disabledPeriodic() {
+        if (!limelightStarted) {
+            robot.turret.startLimelightForInit();
+            limelightStarted = true;
+        }
+        telemetry.addData("Limelight", robot.turret.getLimelightStatus());
+        telemetry.update();
+    }
+
     @Override
     public void start() {
         // robot object is reused across runs, so re-apply hardware setup every run
@@ -73,8 +86,6 @@ public class MainAuto extends NextOpMode {
                         robot.transfer.setStateCommand(Transfer.State.INDEX),
                         // Pause briefly
                         Commands.waitMs(2000),
-                        robot.intake.setStateCommand(Intake.State.FORWARDS),
-                        robot.transfer.setStateCommand(Transfer.State.INDEX),
                         robot.intake.setScooperCollect(),
                         robot.shootCommand(),
 
@@ -91,17 +102,21 @@ public class MainAuto extends NextOpMode {
                                 sequential( // Condition checked after path finishes
                                         follow(follower, paths.toFlowerApr2()),
                                         robot.intake.setScooperCollect(),
+                                        Commands.waitMs(1000),
+                                        robot.intake.setScooperCollect(), 
                                         robot.shootCommand()
                                 ), // Runs if true
 
                                 sequential(
                                         robot.shootCommand(),
                                         follow(follower, paths.toFlowerApr2()),
-                                        robot.intake.setScooperCollect()
+                                        robot.intake.setScooperCollect(),
+                                        Commands.waitMs(1000),
+                                        robot.intake.setScooperCollect(),
+                                        robot.shootCommand()
 
                                 )
                         ),
-                        robot.intake.setScooperCollect(),
                         Groups.race(
                                 follow(follower, paths.toFlowerCollect2()),
                                 Commands.waitMs(2000)

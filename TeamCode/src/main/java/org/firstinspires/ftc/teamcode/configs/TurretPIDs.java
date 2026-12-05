@@ -41,4 +41,12 @@ public class TurretPIDs {
     // tx when the turret points EXACTLY at the tag (not the hive): 0 if the camera looks straight down the
     // turret. used to fix the turret's zero after a belt skip, so set it if the camera is mounted angled
     public static double limelightTxAtTag = 0.0;
+
+    // ---- Limelight -> encoder correction ----
+    // turn off to check whether the correction is what's throwing the encoder off
+    public static boolean visionEncoderCorrection = true;
+    // where the turret's pivot is from the robot center (the odometry pose), inches. + forward / + left.
+    // todo: measure; with the pivot off-center the correction learns an error that changes across the field
+    public static double turretPivotForward = 0.0;
+    public static double turretPivotLeft = 0.0;
 }

@@ -73,7 +73,7 @@ public class Turret implements Mechanism {
     private static final double MIN_VOLTS = 0.015;
     private static final double MAX_VOLTS = 3.230;
     public static final double PULLEY_RATIO = 55.0 / 109.0; // turret degrees per encoder degree
-    public static final double TURRET_ZERO_DEG = 163.9; // todo: re-find with Turret Zero tuner
+    public static final double TURRET_ZERO_DEG = 152; // todo: re-find with Turret Zero tuner
 
     // how far the turret may turn from forward (- = left, + = right)
     public static final double LEFT_BOUND = -88.6;
@@ -102,7 +102,16 @@ public class Turret implements Mechanism {
     // and the robot turning: fast turns blur the image, and the image is a bit older than the odometry
     private static final double CORRECTION_MAX_CAMERA_SPEED = 30.0; // deg/s
     private static final double CORRECTION_GAIN = 0.1;             // 0-1 per new Limelight frame; smaller = smoother
-    private static final double MAX_ENCODER_CORRECTION_DEG = 45.0; // never shift the encoder more than this
+    private static final double MAX_ENCODER_CORRECTION_DEG = 50.0; // never shift the encoder more than this
+    // only learn when the tag is near the middle of the picture: lens distortion and the camera sitting
+    // off the turret's pivot make tx least trustworthy near the edges
+    private static final double CORRECTION_MAX_TX_DEG = 8.0;
+    // a single frame that disagrees by more than this is treated as bad (wrong pose, misread tag) and skipped.
+    // a real belt skip is a few degrees, so this stays small
+    private static final double CORRECTION_MAX_FRAME_ERROR_DEG = 15.0;
+    // a whole-encoder-lap fix (~182 deg) is only made after this many frames IN A ROW agree on it
+    private static final int LAP_FIX_FRAMES = 15;
+    private static final double LAP_FIX_AGREEMENT_DEG = 10.0; // frames must agree with each other this closely
 
     // ---- hive tipped check ----
     // a tipped hive hides its tag. we only call it tipped after looking at the zone's tag over several NEW
@@ -152,6 +161,9 @@ public class Turret implements Mechanism {
     private double lastHeadingDeg = Double.NaN; // robot heading last loop (NaN = not read yet this run)
     private double headingSpeed = 0.0;          // robot turn rate, deg/s (+ = counterclockwise)
     private double visionTurretErrorDeg = 0.0;  // turret angle per Limelight minus per encoder, last correction
+    private int lapFixCount = 0;                // frames in a row that wanted a lap fix
+    private double lapFixFirstDiff = 0.0;       // diff on the first of those frames
+    private int rejectedCorrections = 0;        // frames skipped as outliers (telemetry)
 
     // limelight
     private Limelight3A limelight;
@@ -235,6 +247,8 @@ public class Turret implements Mechanism {
 
         safetyStopped = false;
         resetHiveCheck();
+        lapFixCount = 0;
+        rejectedCorrections = 0;
         encoderStarted = false; // re-read the encoder and re-pick revolutions
         lastHeadingDeg = Double.NaN;
         headingSpeed = 0.0;
@@ -357,6 +371,34 @@ public class Turret implements Mechanism {
 
     public boolean isLimelightConnected() {
         return limelight != null && limelight.isConnected();
+    }
+
+    // call ONCE at the start of INIT so the driver can see the Limelight is on before pressing play.
+    // finds and starts it fresh (this object is reused across runs; configure() starts it again on play)
+    public void startLimelightForInit() {
+        try {
+            limelight = RobotController.hardwareMap().get(Limelight3A.class, LIMELIGHT_NAME);
+            limelight.pipelineSwitch(LIMELIGHT_PIPELINE);
+            limelight.setPollRateHz(100);
+            limelight.start();
+        } catch (Exception e) {
+            limelight = null;
+        }
+    }
+
+    // one-line Limelight status for telemetry
+    public String getLimelightStatus() {
+        if (limelight == null) {
+            return "NOT FOUND - no \"" + LIMELIGHT_NAME + "\" in the robot config";
+        }
+        if (!limelight.isConnected()) {
+            return "NOT CONNECTED - check USB cable / power";
+        }
+        LLResult result = limelight.getLatestResult();
+        if (result == null || result.getStaleness() > 500) {
+            return "connected, but NO RESULTS yet (still booting?)";
+        }
+        return result.isValid() ? "ON - sees a tag" : "ON - running, no tag in view";
     }
 
     // true while the Limelight sees our tag and is steering the turret
@@ -576,23 +618,54 @@ public class Turret implements Mechanism {
         if (!zoneHasAimSpot() || !odometry.hasPose()) {
             return;
         }
-        double tagFromRobot = goalAngle(odometry.getX(), odometry.getY(), odometry.getHeading(),
-                zone.tagXInches(), zone.tagYInches());
-        double trueTurretDeg = physicalTurretAngle(tagFromRobot - (visionTx - TurretPIDs.limelightTxAtTag));
+        double txFromTag = visionTx - TurretPIDs.limelightTxAtTag;
+        if (Math.abs(txFromTag) > CORRECTION_MAX_TX_DEG) {
+            return;
+        }
+        // measure from the turret's pivot, not the robot center (Pedro: heading CCW from +x, robot x = forward)
+        double heading = odometry.getHeading();
+        double cos = Math.cos(heading), sin = Math.sin(heading);
+        double pivotX = odometry.getX() + TurretPIDs.turretPivotForward * cos - TurretPIDs.turretPivotLeft * sin;
+        double pivotY = odometry.getY() + TurretPIDs.turretPivotForward * sin + TurretPIDs.turretPivotLeft * cos;
+        double tagFromRobot = goalAngle(pivotX, pivotY, heading, zone.tagXInches(), zone.tagYInches());
+        double trueTurretDeg = physicalTurretAngle(tagFromRobot - txFromTag);
         double diff = trueTurretDeg - turretDeg;
         visionTurretErrorDeg = diff;
 
-        // off by a whole encoder lap (e.g. the turret didn't start near forward): fix the lap count instead
+        // off by a whole encoder lap (e.g. the turret didn't start near forward). that's a ~182 deg jump,
+        // so only fix it once many frames in a row agree; one bad pose must never cause it
         double turretDegPerEncoderTurn = 360.0 * PULLEY_RATIO;
         if (Math.abs(diff) > turretDegPerEncoderTurn / 2) {
+            if (lapFixCount == 0 || Math.abs(diff - lapFixFirstDiff) > LAP_FIX_AGREEMENT_DEG) {
+                lapFixCount = 0;
+                lapFixFirstDiff = diff;
+            }
+            lapFixCount++;
+            if (lapFixCount < LAP_FIX_FRAMES) {
+                return;
+            }
             int laps = (int) Math.round(diff / turretDegPerEncoderTurn);
             revolutions += laps;
             turretDeg += laps * turretDegPerEncoderTurn;
             diff -= laps * turretDegPerEncoderTurn;
+            lapFixCount = 0;
+        } else {
+            lapFixCount = 0;
+        }
+
+        // everything else that's way off is a bad frame, not a belt skip: don't learn from it
+        if (Math.abs(diff) > CORRECTION_MAX_FRAME_ERROR_DEG) {
+            rejectedCorrections++;
+            return;
         }
 
         encoderCorrectionDeg = Range.clip(encoderCorrectionDeg + CORRECTION_GAIN * diff,
                 -MAX_ENCODER_CORRECTION_DEG, MAX_ENCODER_CORRECTION_DEG);
+    }
+
+    // how many Limelight frames the encoder correction threw out as outliers (telemetry)
+    public int getRejectedCorrections() {
+        return rejectedCorrections;
     }
 
     public void nudgeRight() {
@@ -812,7 +885,7 @@ public class Turret implements Mechanism {
         updateHood(); // before the safety stop, so the hood keeps working even if the turret is stopped
         updateEncoder();
         updateVision();
-        if (visionLocked) {
+        if (visionLocked && TurretPIDs.visionEncoderCorrection) {
             correctEncoderFromVision();
         }
         updateTurretVelocity();

@@ -1,12 +1,7 @@
 package org.firstinspires.ftc.teamcode.subsystems;
 
-import static dev.nextftc.units.Units.Amperes;
-
 import com.pedropathing.ivy.Command;
 import com.pedropathing.ivy.commands.Commands;
-import com.qualcomm.robotcore.util.ElapsedTime;
-
-import org.firstinspires.ftc.teamcode.configs.IndexerConfig;
 
 import dev.nextftc.hardware.actuators.NextMotor;
 import dev.nextftc.hardware.actuators.NextServo;
@@ -33,17 +28,6 @@ public class Intake implements Mechanism {
 
     private State currentState = State.OFF;
 
-    // ---- ball detection from intake current (tuning in configs/IndexerConfig) ----
-    private final ElapsedTime runTimer = new ElapsedTime();      // time since the intake state last changed
-    private final ElapsedTime spikeTimer = new ElapsedTime();    // how long the current has been spiking
-    private final ElapsedTime cooldownTimer = new ElapsedTime(); // time since the last ball
-    private double amps = 0.0;
-    private double baselineAmps = 0.0; // normal running current with no ball in it
-    private boolean spiking = false;
-    private boolean spikeCounted = false;
-    private boolean ballPassed = false; // latched until the transfer reads it
-    private int ballCount = 0;
-
     public Intake() {
 
     }
@@ -55,9 +39,6 @@ public class Intake implements Mechanism {
         intake.setZeroPowerBehavior(NextMotor.ZeroPowerBehavior.BRAKE);
         intake.setDirection(NextMotor.Direction.REVERSE);
         scooperStore();
-        runTimer.reset();
-        resetBallDetection();
-        ballCount = 0;
     }
 
     public void setPower(double power) {
@@ -65,10 +46,6 @@ public class Intake implements Mechanism {
     }
 
     public void setState(State state) {
-        if (state != currentState) {
-            runTimer.reset(); // ignore the startup current after any change
-            resetBallDetection();
-        }
         this.currentState = state;
         setPower(currentState.power);
     }
@@ -109,69 +86,8 @@ public class Intake implements Mechanism {
     public Command setScooperStore(){ return Commands.instant(this::scooperStore);}
 
 
-    // ---- ball detection ----
-
-    private void resetBallDetection() {
-        spiking = false;
-        spikeCounted = false;
-        ballPassed = false;
-    }
-
-    /** True once for each ball the intake current says went through. Reading it clears it. */
-    public boolean consumeBallPassed() {
-        boolean passed = ballPassed;
-        ballPassed = false;
-        return passed;
-    }
-
-    public double getCurrentAmps() {
-        return amps;
-    }
-
-    public double getBaselineAmps() {
-        return baselineAmps;
-    }
-
-    public int getBallCount() {
-        return ballCount;
-    }
-
-    private void updateBallDetection() {
-        amps = intake.getCurrent().into(Amperes);
-
-        if (runTimer.milliseconds() < IndexerConfig.intakeStartupIgnoreMs) {
-            baselineAmps = amps; // still spinning up, just follow it
-            return;
-        }
-
-        if (amps - baselineAmps > IndexerConfig.intakeSpikeAmps) {
-            if (!spiking) {
-                spiking = true;
-                spikeTimer.reset();
-            } else if (!spikeCounted
-                    && spikeTimer.milliseconds() >= IndexerConfig.intakeSpikeConfirmMs
-                    && cooldownTimer.milliseconds() >= IndexerConfig.intakeBallCooldownMs) {
-                spikeCounted = true; // one ball per spike
-                ballPassed = true;
-                ballCount++;
-                cooldownTimer.reset();
-            }
-        } else {
-            spiking = false;
-            spikeCounted = false;
-            // only follow the current while no ball is in, so a ball doesn't drag the baseline up
-            baselineAmps += IndexerConfig.intakeBaselineAlpha * (amps - baselineAmps);
-        }
-    }
-
     @Override
     public void periodic() {
         intake.setThrottle(currentState.power);
-        // reading current is an extra hub command each loop, so only do it while intaking
-        if (currentState == State.FORWARDS) {
-            updateBallDetection();
-        } else {
-            amps = 0.0;
-        }
     }
 }
