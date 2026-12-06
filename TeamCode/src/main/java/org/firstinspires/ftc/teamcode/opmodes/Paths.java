@@ -20,7 +20,7 @@ public class Paths {
     // BLUE-ONLY FUDGE (field inches, in final field coordinates: + = toward higher field x).
     // Red is untouched. Use these when blue doesn't land where the mirrored red pose says it should.
     // Shifts only the flower 2 approach + collect poses. Robot ends up too far toward +x? use a negative number.
-    public static double BLUE_FLOWER2_X_OFFSET = -2.0;
+    public static double BLUE_FLOWER2_X_OFFSET = -1.2;
     // Shifts where odometry THINKS blue starts. Moves EVERY blue path by the opposite amount
     // (telling it it's +2 in further than it is makes it stop 2 in short everywhere).
     public static double BLUE_START_X_OFFSET = 0.0;
