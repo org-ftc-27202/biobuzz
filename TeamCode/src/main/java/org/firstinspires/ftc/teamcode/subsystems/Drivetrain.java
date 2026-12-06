@@ -6,6 +6,8 @@ import dev.nextftc.hardware.actuators.NextMotor;
 import dev.nextftc.hardware.sensors.NextIMU;
 import dev.nextftc.robot.Mechanism;
 
+import org.firstinspires.ftc.teamcode.RobotRestart;
+
 import java.util.function.DoubleSupplier;
 
 public class Drivetrain implements Mechanism {
@@ -14,7 +16,8 @@ public class Drivetrain implements Mechanism {
     private NextMotor backLeft = new NextMotor("leftBack");
     private NextMotor frontRight = new NextMotor("rightFront");
     private NextMotor backRight = new NextMotor("rightBack");
-    private final NextIMU imu = new NextIMU("imu");
+    private NextIMU imu = new NextIMU("imu");
+    private int imuRestartCount = RobotRestart.count(); // remade after "Restart Robot" (old one is dead then)
     private final double turnSpeed = 1.0;
 
     // todo: convert to pedropath drive
@@ -29,6 +32,10 @@ public class Drivetrain implements Mechanism {
         backLeft = new NextMotor("leftBack");
         frontRight = new NextMotor("rightFront");
         backRight = new NextMotor("rightBack");
+        if (imuRestartCount != RobotRestart.count()) {
+            imu = new NextIMU("imu");
+            imuRestartCount = RobotRestart.count();
+        }
 
         frontLeft.setDirection(NextMotor.Direction.REVERSE);
         backLeft.setDirection(NextMotor.Direction.REVERSE);

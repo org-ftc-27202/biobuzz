@@ -5,6 +5,7 @@ import com.pedropathing.math.Pose;
 
 import dev.nextftc.hardware.RobotController;
 
+import org.firstinspires.ftc.teamcode.RobotRestart;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 
 /**
@@ -16,6 +17,7 @@ public class Odometry {
     // created once and kept: making it recalibrates the Pinpoint IMU and pauses 500 ms,
     // and keeping it keeps the robot's position from auto into TeleOp
     private Follower follower;
+    private int followerRestartCount = -1; // RobotRestart.count() when the follower was made
 
     private Pose pose = Pose.zero();
     private boolean hasPose = false;
@@ -26,8 +28,13 @@ public class Odometry {
     // call at the start of every run, BEFORE drivetrain.configure(): Pedro sets the drive motors to
     // FLOAT when the follower is made, and the drivetrain sets them back to BRAKE
     public void configure() {
-        if (follower == null) {
+        // also make a new one after "Restart Robot": the old follower's Pinpoint is a dead device then,
+        // so setPose() went nowhere and the position read back was garbage
+        if (follower == null || followerRestartCount != RobotRestart.count()) {
             follower = Constants.create(RobotController.hardwareMap());
+            followerRestartCount = RobotRestart.count();
+            pose = Pose.zero();
+            hasPose = false; // the old pose can't be trusted after a restart: TeleOp resets, auto sets its own
         }
         followerDriving = false; // robot object is reused: never carry auto's driving into TeleOp
     }

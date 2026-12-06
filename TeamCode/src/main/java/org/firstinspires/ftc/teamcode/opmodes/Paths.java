@@ -15,7 +15,7 @@ public class Paths {
     private final PoseFactory p = PoseFactory.degrees();
     // field center (3 tiles, same as FieldZones). Blue = red rotated 180 degrees around this point.
     private static final double FIELD_CENTER = 72.0;
-    private final Pose flowerApr2ControlPose, parkPose, startPose, launchPose, flowerAprPose, flowerCollectPose, gardenPose, farLaunchPose, flowerAprPose2, flowerCollectPose2, parkAprPose;
+    private final Pose farLaunchPose2, farParkPose, farStartPose, flowerApr2ControlPose, parkPose, startPose, launchPose, flowerAprPose, flowerCollectPose, gardenPose, farLaunchPose, flowerAprPose2, flowerCollectPose2, parkAprPose;
 
     // BLUE-ONLY FUDGE (field inches, in final field coordinates: + = toward higher field x).
     // Red is untouched. Use these when blue doesn't land where the mirrored red pose says it should.
@@ -44,6 +44,8 @@ public class Paths {
         boolean blue = alliance == Alliance.BLUE_ALLIANCE;
         Pose start = p.of(MainTeleOp.RED_RESET_X, MainTeleOp.RED_RESET_Y, MainTeleOp.RED_RESET_HEADING_DEG);
         startPose = blue ? start.withX(start.x() + BLUE_START_X_OFFSET).withY(start.y() + BLUE_START_Y_OFFSET) : start;
+        Pose farStart = p.of(FarTeleOp.RED_RESET_X, FarTeleOp.RED_RESET_Y, FarTeleOp.RED_RESET_HEADING_DEG);
+        farStartPose = blue ? farStart.withX(farStart.x() + BLUE_START_X_OFFSET).withY(farStart.y() + BLUE_START_Y_OFFSET) : farStart;
         launchPose = p.of(62, 18, 90);
         farLaunchPose = p.of(62, 125, 90);
         flowerApr2ControlPose = p.of(62, 118, 90);
@@ -56,6 +58,8 @@ public class Paths {
         gardenPose = p.of(10.5, MainTeleOp.RED_RESET_Y+2, 195);
         parkAprPose = p.of(11, 72, 270);
         parkPose = p.of(11, 95, 270);
+        farParkPose = p.of(11, 120, 90);
+        farLaunchPose2 = p.of(36, 130, 270);
 
 
 
@@ -66,6 +70,7 @@ public class Paths {
     public Pose startPose(){
         return startPose;
     }
+    public Pose farStartPose(){return farStartPose;}
     public Path toLaunch(){
         return line(startPose, launchPose).linear(startPose, launchPose);
     }
@@ -106,5 +111,11 @@ public class Paths {
         return line (gardenPose, startPose).constant(startPose.heading()).with(
                 Constants.foresightConfig.maxPathSpeed.at(0.32), // 60% of max achievable speed
                 Constants.foresightConfig.maxVelocityConstraint.at(35.0));
+    }
+    public Path toFarPark(){
+        return line (farLaunchPose2, farParkPose).linear(farLaunchPose2.heading(), farParkPose.heading());
+    }
+    public Path toFarFarLaunch(){
+        return line(farStartPose, farLaunchPose2).linear(farStartPose, farLaunchPose2);
     }
 }

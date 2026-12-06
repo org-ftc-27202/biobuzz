@@ -35,6 +35,9 @@ public class TurretZero extends LinearOpMode {
     private static final boolean RED_ALLIANCE = true;
     private static final double MAX_MANUAL_POWER = 0.3;
 
+
+    public static double TURRET_ZERO_DEGREES = 0.0;
+
     // same Pedro Pinpoint setup as the robot (pedro/Constants); only tracks position, never drives
     private PinpointLocalizer localizer;
 
@@ -232,6 +235,7 @@ public class TurretZero extends LinearOpMode {
             }
 
             double distance = Math.hypot(goalX - x, goalY - y);
+            TURRET_ZERO_DEGREES = encoderDeg * Turret.PULLEY_RATIO;
             telemetry.addLine("--- Hood (find the hood that scores, write {distance, hood} into HOOD_TABLE) ---");
             telemetry.addData("Distance To Hive (in)", "%.1f", distance);
             telemetry.addData("Hood Now", "%.3f", hoodPos);

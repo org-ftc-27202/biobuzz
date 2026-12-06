@@ -115,9 +115,13 @@ public abstract class MainTeleOp extends NextOpMode {
         operator.dpadLeft().onTrue(Commands.instant(robot.turret::nudgeLeft));
         operator.dpadRight().onTrue(Commands.instant(robot.turret::nudgeRight));
 
-        // gamepad2 dpad up/down: nudge the hood if shots land short or long while auto-aiming
-        operator.dpadUp().onTrue(Commands.instant(robot.turret::hoodNudgeUp));
-        operator.dpadDown().onTrue(Commands.instant(robot.turret::hoodNudgeDown));
+        // gamepad2 dpad up/down: flywheel speed fudge (+/- Turret.VELOCITY_NUDGE_RPM per press) if shots land short or long
+        operator.dpadUp().onTrue(Commands.instant(robot.turret::velocityNudgeUp));
+        operator.dpadDown().onTrue(Commands.instant(robot.turret::velocityNudgeDown));
+
+        // gamepad2 Y / A: nudge the hood up / down while auto-aiming
+        operator.y().onTrue(Commands.instant(robot.turret::hoodNudgeUp));
+        operator.a().onTrue(Commands.instant(robot.turret::hoodNudgeDown));
 
         // gamepad2 BACK + START together: unlock the turret safety stop.
         // point the turret forward BY HAND first: this also re-zeroes the turret as forward
@@ -228,6 +232,7 @@ public abstract class MainTeleOp extends NextOpMode {
                 : robot.transfer.isBeamBroken() ? "broken (confirming...)" : "clear");
         telemetry.addData("Turret State", robot.turret.getState());
         telemetry.addData("Turret Target Velocity", robot.turret.getTurretTarget());
+        telemetry.addData("Velocity Fudge (RPM)", "%+.0f", robot.turret.getVelocityNudge());
         telemetry.addData("Turret Current Velocity", robot.turret.getTurretVelocity());
 
 

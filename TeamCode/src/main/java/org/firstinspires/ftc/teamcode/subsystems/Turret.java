@@ -44,7 +44,9 @@ public class Turret implements Mechanism {
     private NextMotor turretWheel = newTurretWheel();
     // continuous mode; small cache tolerance so tiny aiming powers still get sent
     private NextCRServo turretRotation = newTurretRotation();
-    private final NextAnalogInput externalEncoder = new NextAnalogInput("externalEncoder");
+    // remade every run in configure(): NextFTC binds to the hardware once, so a kept one reads a dead
+    // device after "Restart Robot"
+    private NextAnalogInput externalEncoder = new NextAnalogInput("externalEncoder");
     private NextServo ballStopper = newBallStopper();
     //
     private NextServo hood = newHood();
@@ -79,7 +81,7 @@ public class Turret implements Mechanism {
     private static final double MIN_VOLTS = 0.015;
     private static final double MAX_VOLTS = 3.230;
     public static final double PULLEY_RATIO = 55.0 / 109.0; // turret degrees per encoder degree
-    public static final double TURRET_ZERO_DEG = 44.9; // todo: re-find with Turret Zero tuner
+    public static final double TURRET_ZERO_DEG = 55.4; // todo: re-find with Turret Zero tuner
 
     // how far the turret may turn from forward (- = left, + = right)
     public static final double LEFT_BOUND = -88.6;
@@ -131,6 +133,7 @@ public class Turret implements Mechanism {
     public static final double HOOD_DOWN = 0.89; // fully down
     public static final double HOOD_UP = 0.12;    // fully up
     private static final double HOOD_NUDGE = 0.02;
+    public static final double VELOCITY_NUDGE_RPM = 20.0; // flywheel fudge per press
 
     // distance to hive (inches) -> hood position, used while auto-aim is on.
     // STARTING GUESSES: decode's tuned curve (near = down, far = up) scaled onto Sator's hood range.
@@ -153,6 +156,7 @@ public class Turret implements Mechanism {
     private double distanceToGoal = 0.0;
     private double nudgeDeg = 0.0;
     private double hoodNudge = 0.0;
+    private double velocityNudge = 0.0; // RPM added to the flywheel target (operator dpad up/down)
     private double hoodPos = HOOD_DOWN;
     private boolean safetyStopped = false;
 
@@ -269,6 +273,7 @@ public class Turret implements Mechanism {
         turretRotation = newTurretRotation();
         ballStopper = newBallStopper();
         hood = newHood();
+        externalEncoder = new NextAnalogInput("externalEncoder");
 
         turretWheel.setZeroPowerBehavior(NextMotor.ZeroPowerBehavior.FLOAT);
         turretWheel.setDirection(NextMotor.Direction.REVERSE);
@@ -321,6 +326,7 @@ public class Turret implements Mechanism {
         turretAngleKnown = false;
         ignoreSavedAngle = true;
         encoderCorrectionDeg = 0.0;
+        velocityNudge = 0.0; // auto shoots at the tuned speeds, not a fudge left over from TeleOp
     }
 
     // where this run's starting turret angle came from, for telemetry
@@ -375,7 +381,9 @@ public class Turret implements Mechanism {
     // operator override after a safety stop: point the turret forward BY HAND first, then call this.
     // re-zeroes as if forward (so it isn't instantly out of bounds again) and lets the turret move.
     public void unlockSafetyStop() {
+        double keepVelocityNudge = velocityNudge; // mid-TeleOp: keep the driver's flywheel fudge
         resetRevolutions();
+        velocityNudge = keepVelocityNudge;
         safetyStopped = false;
         integralSum = 0.0;
         lastPower = 0.0;
@@ -676,6 +684,17 @@ public class Turret implements Mechanism {
         return this::isHiveTipped;
     }
 
+    // opposite of isHiveTipped(), and also only true when we're sure: enough frames, and the tag WAS seen.
+    // not enough frames yet (or no Limelight) = false, so waitUntil(hiveUp()) doesn't pass instantly.
+    public boolean isHiveUp() {
+        return isHiveCheckReady() && !isHiveTipped();
+    }
+
+    // for auto, e.g. a conditional command or waitUntil(turret.hiveUp())
+    public BooleanSupplier hiveUp() {
+        return this::isHiveUp;
+    }
+
     // how far the shot is off the hive per the Limelight (+ = hive is to the right). includes the aim nudge.
     private double visionError() {
         return visionTx - TurretPIDs.limelightTxAim + nudgeDeg;
@@ -799,6 +818,20 @@ public class Turret implements Mechanism {
         hoodNudge += HOOD_NUDGE;
     }
 
+    // flywheel speed fudge (RPM), added on top of the table / fixed target while spinning.
+    // for when shots land short or long and the hood alone doesn't fix it
+    public void velocityNudgeUp() {
+        velocityNudge += VELOCITY_NUDGE_RPM;
+    }
+
+    public void velocityNudgeDown() {
+        velocityNudge -= VELOCITY_NUDGE_RPM;
+    }
+
+    public double getVelocityNudge() {
+        return velocityNudge;
+    }
+
     // straight-line interpolation between the HOOD_TABLE rows; holds the end values outside the table
     public static double hoodForDistance(double distance) {
         if (distance <= HOOD_TABLE[0][0]) {
@@ -846,9 +879,9 @@ public class Turret implements Mechanism {
         if (!currentState.spinning) {
             turretTarget = 0.0;
         } else if (FlywheelTable.useDistanceTable) {
-            turretTarget = velocityForDistance(distanceToGoal);
+            turretTarget = Math.max(0.0, velocityForDistance(distanceToGoal) + velocityNudge);
         } else {
-            turretTarget = FlywheelPIDs.turretTarget;
+            turretTarget = Math.max(0.0, FlywheelPIDs.turretTarget + velocityNudge);
         }
     }
 
