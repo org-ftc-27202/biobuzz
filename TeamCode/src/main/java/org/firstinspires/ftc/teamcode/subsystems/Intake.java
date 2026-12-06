@@ -11,7 +11,7 @@ public class Intake implements Mechanism {
     // remade every run in configure() (see Sator.resetHardware)
     private NextMotor intake = new NextMotor("intake");
     private NextServo scooper = new NextServo("scooperServo");
-    private final double SCOOPER_STORE = 0.90;
+    private final double SCOOPER_STORE = 0.99;
     private final double SCOOPER_COLLECT = 0.42;
 
     public enum State {
@@ -28,6 +28,9 @@ public class Intake implements Mechanism {
 
     private State currentState = State.OFF;
 
+    // backup: while on, the intake runs forwards no matter its state (e.g. after the transfer turned it off for full)
+    private boolean stopOverride = false;
+
     public Intake() {
 
     }
@@ -38,6 +41,7 @@ public class Intake implements Mechanism {
         scooper = new NextServo("scooperServo");
         intake.setZeroPowerBehavior(NextMotor.ZeroPowerBehavior.BRAKE);
         intake.setDirection(NextMotor.Direction.REVERSE);
+        stopOverride = false;
         scooperStore();
     }
 
@@ -47,7 +51,25 @@ public class Intake implements Mechanism {
 
     public void setState(State state) {
         this.currentState = state;
-        setPower(currentState.power);
+        setPower(appliedPower());
+    }
+
+    /** Backup: while on, the intake runs forwards even if its state is OFF/BACKWARDS. */
+    public void setStopOverride(boolean on) {
+        stopOverride = on;
+        setPower(appliedPower());
+    }
+
+    public boolean isStopOverridden() {
+        return stopOverride;
+    }
+
+    public Command stopOverrideCommand(boolean on) {
+        return Commands.instant(() -> setStopOverride(on));
+    }
+
+    private double appliedPower() {
+        return stopOverride ? State.FORWARDS.power : currentState.power;
     }
 
     public State getState() {
@@ -88,6 +110,6 @@ public class Intake implements Mechanism {
 
     @Override
     public void periodic() {
-        intake.setThrottle(currentState.power);
+        intake.setThrottle(appliedPower());
     }
 }

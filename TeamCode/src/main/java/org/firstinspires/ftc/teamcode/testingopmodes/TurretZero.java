@@ -30,6 +30,9 @@ import org.firstinspires.ftc.teamcode.subsystems.Turret;
  */
 @TeleOp(name = "Turret Zero / Tester", group = "Robot")
 public class TurretZero extends LinearOpMode {
+
+    // which alliance to test as (TeleOp is now split into RedTeleOp / BlueTeleOp)
+    private static final boolean RED_ALLIANCE = true;
     private static final double MAX_MANUAL_POWER = 0.3;
 
     // same Pedro Pinpoint setup as the robot (pedro/Constants); only tracks position, never drives
@@ -148,7 +151,7 @@ public class TurretZero extends LinearOpMode {
             double y = pose.y();
             double heading = pose.heading();
 
-            zone = FieldZones.find(MainTeleOp.RED_ALLIANCE, x, y, zone);
+            zone = FieldZones.find(RED_ALLIANCE, x, y, zone);
             if (zone != null) {
                 tagId = zone.tagId;
                 goalX = zone.aimXInches();
@@ -184,7 +187,7 @@ public class TurretZero extends LinearOpMode {
                     ? "OK - Turret Deg is ~0, zero is set"
                     : "if turret is straight forward, zero is NOT set yet");
 
-            telemetry.addLine("--- Hive (start: " + (MainTeleOp.RED_ALLIANCE ? "red" : "blue") + ") ---");
+            telemetry.addLine("--- Hive (start: " + (RED_ALLIANCE ? "red" : "blue") + ") ---");
             telemetry.addData("Robot X / Y / Heading", "%.1f / %.1f / %.1f deg", x, y, Math.toDegrees(heading));
             telemetry.addData("Robot In Tiles", "%.2f right, %.2f up", FieldZones.inchesToTiles(x), FieldZones.inchesToTiles(y));
             telemetry.addData("Zone", zone == null ? "none (off field?)" : zone.name + " -> tag " + zone.tagId);
@@ -256,7 +259,7 @@ public class TurretZero extends LinearOpMode {
     }
 
     private void resetPose() {
-        if (MainTeleOp.RED_ALLIANCE) {
+        if (RED_ALLIANCE) {
             localizer.setPose(new Pose(MainTeleOp.RED_RESET_X, MainTeleOp.RED_RESET_Y,
                     Math.toRadians(MainTeleOp.RED_RESET_HEADING_DEG)));
         } else {

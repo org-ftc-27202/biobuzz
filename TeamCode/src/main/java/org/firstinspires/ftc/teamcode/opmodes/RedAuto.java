@@ -2,6 +2,7 @@ package org.firstinspires.ftc.teamcode.opmodes;
 
 import static com.pedropathing.ivy.Scheduler.schedule;
 import static com.pedropathing.ivy.commands.Commands.conditional;
+import static com.pedropathing.ivy.commands.Commands.instant;
 import static com.pedropathing.ivy.groups.Groups.parallel;
 import static com.pedropathing.ivy.groups.Groups.sequential;
 import static com.pedropathing.ivy.pedro.PedroCommands.follow;
@@ -24,14 +25,14 @@ import org.firstinspires.ftc.teamcode.subsystems.Turret;
  * Main Autonomous mode for Sator robot using NextFTC framework.
  */
 
-@NextAutonomous(name = "Main Autonomous", group = "Autonomous")
-public class MainAuto extends NextOpMode {
+@NextAutonomous(name = "Red Auto", group = "Autonomous", preselectTeleop = "Red TeleOp")
+public class RedAuto extends NextOpMode {
 
     private final Sator robot;
     private Follower follower;
     private Paths paths = new Paths(Alliance.RED_ALLIANCE);
 
-    public MainAuto(Sator robot) {
+    public RedAuto(Sator robot) {
         super(robot);
         this.robot = robot;
     }
@@ -67,20 +68,19 @@ public class MainAuto extends NextOpMode {
         robot.odometry.startFollowerDriving();
 
         // where the robot starts: same spot as the TeleOp reset (back against the back wall)
-        robot.odometry.setPose(MainTeleOp.RED_RESET_X, MainTeleOp.RED_RESET_Y,
-                Math.toRadians(MainTeleOp.RED_RESET_HEADING_DEG));
+        robot.odometry.setPose(paths.startPose().x(), paths.startPose().y(), paths.startPose().heading());
 
 
         // turret must be pointing straight forward when auto starts
         robot.turret.resetRevolutions();
-        robot.turret.setAlliance(MainTeleOp.RED_ALLIANCE);
+        robot.turret.setAlliance(true); // red
         Scheduler.reset();
 
         // Schedule an autonomous command sequence using Groups and Commands
         schedule(
                 Groups.sequential(
                         // Drive forward for 1.5 seconds
-                        robot.turret.toggleAimCommand(),
+                        robot.turret.setAimingCommand(true), // explicit: aiming carries over from the last run
                         robot.turret.setStateCommand(Turret.State.ON),
                         robot.intake.setStateCommand(Intake.State.FORWARDS),
                         robot.transfer.setStateCommand(Transfer.State.INDEX),
@@ -100,19 +100,25 @@ public class MainAuto extends NextOpMode {
                         conditional(
                                 robot.turret.hiveTipped(),
                                 sequential( // Condition checked after path finishes
-                                        follow(follower, paths.toFlowerApr2()),
-                                        robot.intake.setScooperCollect(),
+                                        parallel(
+                                            follow(follower, paths.toFlowerApr2()),
+                                            sequential(
+                                                Commands.waitMs(2000),
+                                                robot.intake.setScooperCollect()))
+                                        ,
                                         Commands.waitMs(1000),
-                                        robot.intake.setScooperCollect(), 
                                         robot.shootCommand()
                                 ), // Runs if true
 
                                 sequential(
                                         robot.shootCommand(),
-                                        follow(follower, paths.toFlowerApr2()),
-                                        robot.intake.setScooperCollect(),
+                                        parallel(
+                                                follow(follower, paths.toFlowerApr2()),
+                                                sequential(
+                                                        Commands.waitMs(2000),
+                                                        robot.intake.setScooperCollect()))
+                                        ,
                                         Commands.waitMs(1000),
-                                        robot.intake.setScooperCollect(),
                                         robot.shootCommand()
 
                                 )
@@ -121,16 +127,30 @@ public class MainAuto extends NextOpMode {
                                 follow(follower, paths.toFlowerCollect2()),
                                 Commands.waitMs(2000)
                         ),
-                        follow(follower, paths.backFromFlower2()),
+                        Groups.parallel(
+                                follow(follower, paths.backFromFlower2()),
+                                Groups.sequential(Commands.waitMs(400),
+                                        robot.intake.setScooperStore())
+                                ),
+                        Commands.waitMs(1000),
                         robot.shootCommand(),
+                        robot.turret.setAimingCommand(false), // face forward before park, so TeleOp starts near 0
                         follow(follower, paths.toPark())
                 )
         );
     }
 
+    // save the turret angle so the next program knows where it is (auto can end with it turned ~180)
+    @Override
+    public void end() {
+        robot.turret.saveAngle();
+    }
+
     @Override
     public void periodic() {
         telemetry.addData("Auto Heading (rad)", follower.localizer.pose());
+        telemetry.addData("Turret Start Angle From", robot.turret.getAngleSource());
+        telemetry.addData("Turret Deg", "%.1f", robot.turret.getTurretDegrees());
         telemetry.addData("Turret State", robot.turret.getState());
         telemetry.addData("Intake State", robot.intake.getState());
         telemetry.addData("Transfer State", robot.transfer.getState());

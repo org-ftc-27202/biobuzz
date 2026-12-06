@@ -9,7 +9,6 @@ import com.pedropathing.ivy.Scheduler;
 import com.pedropathing.ivy.commands.Commands;
 
 import dev.nextftc.robot.opmode.NextOpMode;
-import dev.nextftc.robot.opmode.NextTeleop;
 import dev.nextftc.robot.triggers.CommandGamepad;
 import org.firstinspires.ftc.teamcode.Sator;
 import org.firstinspires.ftc.teamcode.subsystems.Intake;
@@ -20,28 +19,28 @@ import org.firstinspires.ftc.teamcode.subsystems.Turret;
  * Main TeleOp mode for Sator robot using NextFTC framework.
  */
 
-@NextTeleop(name = "Main TeleOp 10/17", group = "TeleOp")
-public class MainTeleOp extends NextOpMode {
+// not an OpMode itself: run RedTeleOp or BlueTeleOp (each auto preselects its own)
+public abstract class MainTeleOp extends NextOpMode {
 
-    // SETUP
-    // todo: set before each match (or make a red and a blue TeleOp)
-    public static final boolean RED_ALLIANCE = true;
+    // which alliance this TeleOp is for, set by RedTeleOp / BlueTeleOp
+    protected final boolean redAlliance;
 
     // short-side start poses from decode endurancebot (Pedro coordinates); also the dpad-up reset spot
-    public static final double BLUE_RESET_X = 111.0, BLUE_RESET_Y = 7.2, BLUE_RESET_HEADING_DEG = 90.0;
+    public static final double BLUE_RESET_X = 111.0, BLUE_RESET_Y = 136.8, BLUE_RESET_HEADING_DEG = 0;
     public static final double RED_RESET_X = 30.6, RED_RESET_Y = 6.4, RED_RESET_HEADING_DEG = 180;
 
     private final Sator robot;
 
     private TelemetryManager panelsTelemetry;
 
-    public MainTeleOp(Sator robot) {
+    protected MainTeleOp(Sator robot, boolean redAlliance) {
         super(robot);
         this.robot = robot;
+        this.redAlliance = redAlliance;
     }
 
     private void resetPose() {
-        if (RED_ALLIANCE) {
+        if (redAlliance) {
             robot.odometry.setPose(RED_RESET_X, RED_RESET_Y, Math.toRadians(RED_RESET_HEADING_DEG));
         } else {
             robot.odometry.setPose(BLUE_RESET_X, BLUE_RESET_Y, Math.toRadians(BLUE_RESET_HEADING_DEG));
@@ -79,7 +78,7 @@ public class MainTeleOp extends NextOpMode {
         }
 
         // the tag and hive to aim at come from the robot's zone on the field (see FieldZones)
-        robot.turret.setAlliance(RED_ALLIANCE);
+        robot.turret.setAlliance(redAlliance);
         robot.turret.setState(Turret.State.ON);
         CommandGamepad driver = new CommandGamepad(gamepad1);
         CommandGamepad operator = new CommandGamepad(gamepad2);
@@ -120,20 +119,30 @@ public class MainTeleOp extends NextOpMode {
         operator.dpadUp().onTrue(Commands.instant(robot.turret::hoodNudgeUp));
         operator.dpadDown().onTrue(Commands.instant(robot.turret::hoodNudgeDown));
 
-        // gamepad2 right bumper (hold): backup if the beam break misfires.
-        // runs the transfer forwards while held (even when full); on release it goes back to normal indexing
-        operator.rightBumper().onTrue(robot.transfer.stopOverrideCommand(true));
-        operator.rightBumper().onFalse(robot.transfer.stopOverrideCommand(false));
+        // gamepad2 BACK + START together: unlock the turret safety stop.
+        // point the turret forward BY HAND first: this also re-zeroes the turret as forward
+        operator.back().and(operator.start()).onTrue(robot.turret.unlockSafetyStopCommand());
+
+        // driver right trigger (hold): backup if the beam break misfires.
+        // runs the intake + transfer forwards while held (even when full); on release they go back to their states
+        driver.rightTrigger().isOver(0.5).onTrue(parallel(
+                robot.intake.stopOverrideCommand(true),
+                robot.transfer.stopOverrideCommand(true)));
+        driver.rightTrigger().isOver(0.5).onFalse(parallel(
+                robot.intake.stopOverrideCommand(false),
+                robot.transfer.stopOverrideCommand(false)));
 
         // intake OFF -> FORWARDS -> BACKWARDS -> FORWARDS -> etc.
         // transfer OFF -> INDEX (runs until the beam break sees 4 balls, then stops + intake off) -> BACKWARDS -> INDEX -> etc.
-        driver.rightTrigger().isOver(0.5).onTrue(
-                parallel(
-                        robot.intake.toggleCommand(),
-                        robot.transfer.toggleCommand()
-                )
+
+        driver.leftTrigger().isOver(0.5).onTrue(
+                robot.intake.setStateCommand(Intake.State.BACKWARDS)
+                );
+        driver.leftTrigger().isOver(0.5).onFalse(
+                robot.intake.setStateCommand(Intake.State.FORWARDS)
         );
 
+        //RIGHT tri hold forward
         // shoot!
         driver.leftBumper().onTrue(
                 parallel(
@@ -152,8 +161,17 @@ public class MainTeleOp extends NextOpMode {
                 )
         );
 
-        //Toggle Intake On/Off
-        driver.rightBumper().onTrue(robot.intake.toggleCommand());
+        // toggle intake + transfer together. the intake's state decides, so they always match:
+        // intake FORWARDS -> both BACKWARDS; anything else -> intake FORWARDS + transfer INDEX
+        driver.rightBumper().onTrue(Commands.instant(() -> {
+            if (robot.intake.getState() == Intake.State.FORWARDS) {
+                robot.intake.setState(Intake.State.BACKWARDS);
+                robot.transfer.setState(Transfer.State.BACKWARDS);
+            } else {
+                robot.intake.setState(Intake.State.FORWARDS);
+                robot.transfer.setState(Transfer.State.INDEX);
+            }
+        }));
 
 
         // turn off turret, transfer, and intake
@@ -166,8 +184,15 @@ public class MainTeleOp extends NextOpMode {
         );
     }
 
+    // save the turret angle so the next program knows where it is (auto can end with it turned ~180)
+    @Override
+    public void end() {
+        robot.turret.saveAngle();
+    }
+
     @Override
     public void periodic() {
+        telemetry.addData("Alliance", redAlliance ? "RED" : "BLUE");
         telemetry.addData("Loop", "%.1f ms (%.0f Hz) - encoder read + servo update each loop",
                 robot.turret.getLoopMs(), robot.turret.getLoopHz());
         telemetry.addData("Limelight Data", "%.0f Hz new results, %.0f ms latency, %.0f ms old",
@@ -179,10 +204,11 @@ public class MainTeleOp extends NextOpMode {
         telemetry.addData("Goal In Range", robot.turret.isTargetInRange() ? "yes" : "NO - turn robot");
         telemetry.addData("Distance To Goal (in)", "%.1f", robot.turret.getDistanceToGoal());
         telemetry.addData("Hood Position", "%.3f", robot.turret.getHoodPosition());
+        telemetry.addData("Turret Start Angle From", robot.turret.getAngleSource());
         telemetry.addData("Turret Deg / Target", "%.1f / %.1f",
                 robot.turret.getTurretDegrees(), robot.turret.getTargetDegrees());
         if (robot.turret.isSafetyStopped()) {
-            telemetry.addLine("TURRET SAFETY STOP - turret went past its limits, restart OpMode");
+            telemetry.addLine("TURRET SAFETY STOP - turret went past its limits. Turn it forward by hand, then gamepad2 BACK + START");
         }
         telemetry.addData("Zone", "%s -> tag %d%s", robot.turret.getZoneName(), robot.turret.getTargetTagId(),
                 robot.turret.zoneHasAimSpot() ? "" : "  (no hive spot set: using default, no encoder correction)");
@@ -192,9 +218,10 @@ public class MainTeleOp extends NextOpMode {
                 : String.format("searching for tag %d", robot.turret.getTargetTagId()));
         telemetry.addData("Encoder Correction (deg)", "%.2f", robot.turret.getEncoderCorrectionDegrees());
         telemetry.addData("Turret Control", robot.turret.isUsingVisionPid() ? "LIMELIGHT PID" : "encoder PID");
-        telemetry.addData("Intake State", robot.intake.getState());
+        telemetry.addData("Intake State", "%s%s", robot.intake.getState(),
+                robot.intake.isStopOverridden() ? " (OVERRIDE - right trigger)" : "");
         telemetry.addData("Transfer State", "%s%s", robot.transfer.getState(),
-                robot.transfer.isStopOverridden() ? " (OVERRIDE - gp2 right bumper)"
+                robot.transfer.isStopOverridden() ? " (OVERRIDE - right trigger)"
                         : robot.transfer.isHolding() ? " (holding, full)" : "");
         telemetry.addData("Beam Break", !robot.transfer.isBeamBreakConnected() ? "NOT FOUND in config"
                 : robot.transfer.isFull() ? "BROKEN - 4 balls (full)"

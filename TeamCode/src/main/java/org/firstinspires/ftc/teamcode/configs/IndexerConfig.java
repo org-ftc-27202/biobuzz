@@ -13,5 +13,5 @@ public class IndexerConfig {
     public static boolean beamBreakActiveLow = true;
     // the beam has to stay broken this long to count as full. balls 1-3 pass through the beam on their way
     // up, so this must be longer than one ball takes to go by
-    public static double beamBreakConfirmMs = 150;
+    public static double beamBreakConfirmMs = 366;
 }

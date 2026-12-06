@@ -14,6 +14,10 @@ import com.qualcomm.hardware.limelightvision.LLResultTypes;
 import com.qualcomm.hardware.limelightvision.Limelight3A;
 import com.qualcomm.robotcore.util.ElapsedTime;
 import com.qualcomm.robotcore.util.Range;
+import com.qualcomm.robotcore.util.ReadWriteFile;
+import com.qualcomm.ftccommon.FtcEventLoop;
+import android.content.Context;
+import org.firstinspires.ftc.ftccommon.external.OnCreateEventLoop;
 import dev.nextftc.control.feedback.PIDController;
 import dev.nextftc.control.feedback.PIDCoefficients;
 import dev.nextftc.hardware.RobotController;
@@ -27,10 +31,12 @@ import dev.nextftc.units.measuretypes.Angle;
 import dev.nextftc.units.measuretypes.AngularVelocity;
 
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
+import org.firstinspires.ftc.robotcore.internal.system.AppUtil;
 import org.firstinspires.ftc.teamcode.configs.FlywheelPIDs;
 import org.firstinspires.ftc.teamcode.configs.FlywheelTable;
 import org.firstinspires.ftc.teamcode.configs.TurretPIDs;
 
+import java.io.File;
 import java.util.function.BooleanSupplier;
 
 public class Turret implements Mechanism {
@@ -73,7 +79,7 @@ public class Turret implements Mechanism {
     private static final double MIN_VOLTS = 0.015;
     private static final double MAX_VOLTS = 3.230;
     public static final double PULLEY_RATIO = 55.0 / 109.0; // turret degrees per encoder degree
-    public static final double TURRET_ZERO_DEG = 152; // todo: re-find with Turret Zero tuner
+    public static final double TURRET_ZERO_DEG = 44.9; // todo: re-find with Turret Zero tuner
 
     // how far the turret may turn from forward (- = left, + = right)
     public static final double LEFT_BOUND = -88.6;
@@ -152,6 +158,40 @@ public class Turret implements Mechanism {
 
     // encoder tracking; revolutions are re-picked at the start of every run (see updateEncoder)
     private boolean encoderStarted = false;
+    // true once the turret angle is known since the code was loaded. this object is reused across runs,
+    // so auto -> TeleOp (or TeleOp -> TeleOp) keeps tracking instead of assuming the turret starts forward.
+    // without this, a turret left at ~180 deg reads as ~0 deg next run (one encoder turn = ~182 turret deg)
+    // and aiming winds it around the cable.
+    private boolean turretAngleKnown = false;
+    // resetRevolutions() was called: the turret was just set forward by hand, so ignore the saved file
+    private boolean ignoreSavedAngle = false;
+    private String angleSource = "not read yet"; // where this run's starting angle came from (telemetry)
+
+    // ---- saved turret angle ----
+    // the angle is also saved to a file, so it survives the app/robot restarting between auto and TeleOp.
+    // the next run picks the encoder lap closest to the saved angle, so auto can end with the turret at
+    // ~180 deg. only right if nobody turns the turret more than ~90 deg by hand between runs.
+    private static final File SAVE_FILE = new File(AppUtil.FIRST_FOLDER, "turret_angle.txt");
+    // an older save is ignored (turret may have been moved since): assume it starts forward instead
+    public static final long SAVED_ANGLE_MAX_AGE_MS = 10 * 60 * 1000;
+    private static final long SAVE_INTERVAL_MS = 500;   // save at most this often while running...
+    private static final double SAVE_MIN_CHANGE_DEG = 2.0; // ...and only if the turret moved this much
+    private final ElapsedTime saveTimer = new ElapsedTime();
+    private double lastSavedRawDeg = Double.NaN;
+    // set by a robot restart (app start or "Restart Robot"): the remembered angle can't be trusted anymore
+    private static volatile boolean robotRestarted = false;
+
+    // the FTC SDK calls this on app start and every "Restart Robot". the robot object survives a restart,
+    // so without this the turret would keep an old angle (the turret is often moved by hand around a restart).
+    // clears both the saved file and the in-memory angle: next run assumes the turret starts forward.
+    @OnCreateEventLoop
+    public static void onRobotRestart(Context context, FtcEventLoop eventLoop) {
+        robotRestarted = true;
+        try {
+            SAVE_FILE.delete();
+        } catch (Exception ignored) {
+        }
+    }
     private double lastEncoderDeg = 0.0;
     private int revolutions = 0;
     private double turretDeg = 0.0;
@@ -274,9 +314,79 @@ public class Turret implements Mechanism {
 // kP, kI, kD, kS, kV, kA
     }
 
-    // call at the start of auto, with the turret pointing roughly forward
+    // call at the start of auto, with the turret pointing roughly forward (set by hand).
+    // forgets the remembered angle and the old Limelight correction: the turret was just re-placed.
     public void resetRevolutions() {
         encoderStarted = false;
+        turretAngleKnown = false;
+        ignoreSavedAngle = true;
+        encoderCorrectionDeg = 0.0;
+    }
+
+    // where this run's starting turret angle came from, for telemetry
+    public String getAngleSource() {
+        return angleSource;
+    }
+
+    // raw = what the encoder says, without the Limelight correction
+    private double rawTurretDeg() {
+        return turretDeg - encoderCorrectionDeg;
+    }
+
+    // write the turret angle to the file. call from every OpMode's end(); periodic() also saves as it moves
+    public void saveAngle() {
+        if (!encoderStarted) {
+            return; // never read the encoder this run: nothing new to save
+        }
+        String data = rawTurretDeg() + "," + encoderCorrectionDeg + "," + System.currentTimeMillis();
+        try {
+            ReadWriteFile.writeFile(SAVE_FILE, data);
+            lastSavedRawDeg = rawTurretDeg();
+            saveTimer.reset();
+        } catch (Exception ignored) {
+            // can't save: next run just falls back to the in-memory angle or forward
+        }
+    }
+
+    private void saveAngleIfMoved() {
+        if (saveTimer.milliseconds() >= SAVE_INTERVAL_MS
+                && (Double.isNaN(lastSavedRawDeg) || Math.abs(rawTurretDeg() - lastSavedRawDeg) >= SAVE_MIN_CHANGE_DEG)) {
+            saveAngle();
+        }
+    }
+
+    // {raw turret deg, encoder correction} from the file, or null if missing, unreadable or too old
+    private static double[] loadSavedAngle() {
+        try {
+            if (!SAVE_FILE.exists()) {
+                return null;
+            }
+            String[] parts = ReadWriteFile.readFile(SAVE_FILE).trim().split(",");
+            long age = System.currentTimeMillis() - Long.parseLong(parts[2]);
+            if (age < 0 || age > SAVED_ANGLE_MAX_AGE_MS) {
+                return null;
+            }
+            return new double[]{Double.parseDouble(parts[0]), Double.parseDouble(parts[1])};
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    // operator override after a safety stop: point the turret forward BY HAND first, then call this.
+    // re-zeroes as if forward (so it isn't instantly out of bounds again) and lets the turret move.
+    public void unlockSafetyStop() {
+        resetRevolutions();
+        safetyStopped = false;
+        integralSum = 0.0;
+        lastPower = 0.0;
+    }
+
+    public Command unlockSafetyStopCommand() {
+        return Commands.instant(this::unlockSafetyStop);
+    }
+
+    public Command setAimingCommand(boolean aiming) {
+        return Commands.instant(() -> setAiming(aiming));
     }
 
     public void setBallStopperServo(double positon) {
@@ -749,9 +859,13 @@ public class Turret implements Mechanism {
     // one encoder turn is less than one turret turn, so the start angle is ambiguous.
     // assume the turret starts within half an encoder turn of forward and pick the turn closest to forward.
     public static int startingRevolutions(double encoderDeg) {
-        double turretDegPerEncoderTurn = 360.0 * PULLEY_RATIO;
-        double startDeg = encoderDeg * PULLEY_RATIO - TURRET_ZERO_DEG;
-        return (int) Math.round(-startDeg / turretDegPerEncoderTurn);
+        return revolutionsNear(encoderDeg, 0.0);
+    }
+
+    // the encoder lap count that puts the turret closest to nearTurretDeg (raw, without Limelight correction).
+    // right as long as the turret is within half an encoder turn (~91 turret deg) of nearTurretDeg.
+    public static int revolutionsNear(double encoderDeg, double nearTurretDeg) {
+        return (int) Math.round(((nearTurretDeg + TURRET_ZERO_DEG) / PULLEY_RATIO - encoderDeg) / 360.0);
     }
 
     public static double encoderToTurretDegrees(double encoderDeg, int revolutions) {
@@ -769,9 +883,33 @@ public class Turret implements Mechanism {
         double encoderDeg = voltageToDegrees(externalEncoder.getValue() * ANALOG_MAX_VOLTS);
 
         if (!encoderStarted) {
-            revolutions = startingRevolutions(encoderDeg);
+            boolean justRestarted = robotRestarted;
+            if (robotRestarted) {
+                // robot restarted since the angle was remembered: forget it (the file was already deleted)
+                robotRestarted = false;
+                turretAngleKnown = false;
+                encoderCorrectionDeg = 0.0;
+            }
+            // pick the encoder lap: 1) last run's angle still in memory (auto -> TeleOp),
+            // 2) the saved file (app restarted in between), 3) otherwise assume it starts forward
+            double[] saved = turretAngleKnown || ignoreSavedAngle ? null : loadSavedAngle();
+            if (turretAngleKnown) {
+                revolutions = revolutionsNear(encoderDeg, rawTurretDeg());
+                angleSource = String.format("remembered from last run (%.0f deg)", rawTurretDeg());
+            } else if (saved != null) {
+                encoderCorrectionDeg = saved[1];
+                revolutions = revolutionsNear(encoderDeg, saved[0]);
+                angleSource = String.format("saved file (%.0f deg)", saved[0]);
+            } else {
+                revolutions = startingRevolutions(encoderDeg);
+                angleSource = ignoreSavedAngle ? "reset: assumed forward"
+                        : justRestarted ? "robot restarted: assumed forward" : "no save: assumed forward";
+            }
             lastEncoderDeg = encoderDeg;
             encoderStarted = true;
+            turretAngleKnown = true;
+            ignoreSavedAngle = false;
+            lastSavedRawDeg = Double.NaN; // save this run's starting angle on the next save check
         }
 
         double delta = encoderDeg - lastEncoderDeg;
@@ -784,6 +922,7 @@ public class Turret implements Mechanism {
 
         double previousDeg = turretDeg;
         turretDeg = encoderToTurretDegrees(encoderDeg, revolutions) + encoderCorrectionDeg;
+        saveAngleIfMoved();
 
         double seconds = speedTimer.seconds();
         speedTimer.reset();

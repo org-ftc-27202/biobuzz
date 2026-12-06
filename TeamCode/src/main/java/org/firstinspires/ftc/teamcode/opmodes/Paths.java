@@ -13,7 +13,18 @@ import org.firstinspires.ftc.teamcode.pedro.Constants;
 public class Paths {
     private Alliance alliance;
     private final PoseFactory p = PoseFactory.degrees();
-    private final Pose parkPose, startPose, launchPose, flowerAprPose, flowerCollectPose, gardenPose, farLaunchPose, flowerAprPose2, flowerCollectPose2;
+    // field center (3 tiles, same as FieldZones). Blue = red rotated 180 degrees around this point.
+    private static final double FIELD_CENTER = 72.0;
+    private final Pose flowerApr2ControlPose, parkPose, startPose, launchPose, flowerAprPose, flowerCollectPose, gardenPose, farLaunchPose, flowerAprPose2, flowerCollectPose2, parkAprPose;
+
+    // BLUE-ONLY FUDGE (field inches, in final field coordinates: + = toward higher field x).
+    // Red is untouched. Use these when blue doesn't land where the mirrored red pose says it should.
+    // Shifts only the flower 2 approach + collect poses. Robot ends up too far toward +x? use a negative number.
+    public static double BLUE_FLOWER2_X_OFFSET = -2.0;
+    // Shifts where odometry THINKS blue starts. Moves EVERY blue path by the opposite amount
+    // (telling it it's +2 in further than it is makes it stop 2 in short everywhere).
+    public static double BLUE_START_X_OFFSET = 0.0;
+    public static double BLUE_START_Y_OFFSET = -.5;
 
 
 
@@ -24,23 +35,36 @@ public class Paths {
 
     public Paths(Alliance alliance){
         this.alliance = alliance;
-        if (alliance==  Alliance.BLUE_ALLIANCE){
-        p.mirrorX(70.75);
-        }
-        startPose = p.of(MainTeleOp.RED_RESET_X, MainTeleOp.RED_RESET_Y, MainTeleOp.RED_RESET_HEADING_DEG);
+        // every pose below is written for RED. The field is point-symmetric, so blue is red rotated
+        // 180 degrees around the center: x -> 144 - x, y -> 144 - y, heading -> heading + 180.
+        // PoseFactory is immutable: mirrorAroundPoint() RETURNS a new factory, so keep the result.
+        PoseFactory p = alliance == Alliance.BLUE_ALLIANCE
+                ? this.p.mirrorAroundPoint(FIELD_CENTER, FIELD_CENTER) : this.p;
+
+        boolean blue = alliance == Alliance.BLUE_ALLIANCE;
+        Pose start = p.of(MainTeleOp.RED_RESET_X, MainTeleOp.RED_RESET_Y, MainTeleOp.RED_RESET_HEADING_DEG);
+        startPose = blue ? start.withX(start.x() + BLUE_START_X_OFFSET).withY(start.y() + BLUE_START_Y_OFFSET) : start;
         launchPose = p.of(62, 18, 90);
         farLaunchPose = p.of(62, 125, 90);
+        flowerApr2ControlPose = p.of(62, 118, 90);
         flowerAprPose = p.of(25, 46, 180);
         flowerCollectPose = p.of(12.5, 46, 180);
-        flowerAprPose2 = p.of(48, 118.5, 90);
-        flowerCollectPose2 = p.of(48, 128, 90);
+        Pose apr2 = p.of(48, 118.5, 90);
+        Pose collect2 = p.of(48, 128, 90);
+        flowerAprPose2 = blue ? apr2.withX(apr2.x() + BLUE_FLOWER2_X_OFFSET) : apr2;
+        flowerCollectPose2 = blue ? collect2.withX(collect2.x() + BLUE_FLOWER2_X_OFFSET) : collect2;
         gardenPose = p.of(10.5, MainTeleOp.RED_RESET_Y+2, 195);
-        parkPose = p.of(15.5, 88, 270);
+        parkAprPose = p.of(11, 72, 270);
+        parkPose = p.of(11, 95, 270);
 
 
 
 
 
+    }
+    // where this alliance's auto starts; the opmode sets the odometry to this so paths and pose agree
+    public Pose startPose(){
+        return startPose;
     }
     public Path toLaunch(){
         return line(startPose, launchPose).linear(startPose, launchPose);
@@ -57,7 +81,7 @@ public class Paths {
         return line(flowerCollectPose, launchPose).linear(flowerCollectPose, launchPose);
     }
     public Path toFlowerApr2(){
-        return path(line(launchPose, farLaunchPose).linear(launchPose, farLaunchPose).with(Constants.foresightConfig.brakeAggression.at(0.8)), line(farLaunchPose, flowerAprPose2).linear(farLaunchPose, flowerAprPose2));
+        return path(line(launchPose, flowerApr2ControlPose).linear(launchPose, flowerApr2ControlPose).with(Constants.foresightConfig.brakeAggression.at(0.75)), line(flowerApr2ControlPose, flowerAprPose2).linear(farLaunchPose, flowerAprPose2));
     }
     public Path toFlowerCollect2(){
         return line(flowerAprPose2, flowerCollectPose2).constant(flowerCollectPose2).with(
@@ -68,7 +92,7 @@ public class Paths {
         return path(line(flowerCollectPose2, flowerAprPose2).linear(flowerCollectPose2, farLaunchPose),line(flowerAprPose2, farLaunchPose).linear(flowerCollectPose2, farLaunchPose));
     }
     public Path toPark(){
-        return curve(farLaunchPose, flowerAprPose2, parkPose).linear(farLaunchPose, parkPose);
+        return path(curve(farLaunchPose, flowerAprPose2, parkAprPose).linear(farLaunchPose, parkAprPose), line(parkAprPose, parkPose).constant(parkPose.heading()));
     }
     public Path toFarGoal(){
         return line(launchPose, farLaunchPose).linear(launchPose, farLaunchPose);
