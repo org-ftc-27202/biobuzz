@@ -12,7 +12,7 @@ public class Intake implements Mechanism {
     private NextMotor intake = new NextMotor("intake");
     private NextServo scooper = new NextServo("scooperServo");
     private final double SCOOPER_STORE = 0.99;
-    private final double SCOOPER_COLLECT = 0.42;
+    private final double SCOOPER_COLLECT = 0.46;
 
     public enum State {
         OFF(0.0),
